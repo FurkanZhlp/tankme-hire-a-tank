@@ -1,0 +1,13 @@
+# Read by the BigWigs packager (.github/workflows) and by tools/build.py
+package-as: TankMeHire
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+ignore:
+  - tests
+  - tools
+  - docs
+  - dist
+  - CONTRIBUTING.md

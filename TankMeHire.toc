@@ -1,0 +1,58 @@
+## Interface: 16001
+## Title: TankMe - Hire a Tank
+## Notes: Find and book a dungeon tank in seconds, or be the tank: your price, your dungeons, one click to take a player.
+## Author: Fletch
+## Version: 0.3.0
+## IconTexture: Interface\AddOns\TankMeHire\Media\icon
+## Category: Fletch
+## SavedVariables: TankMeHireDB
+## X-License: GPL-3.0-only
+## X-Credits: Inspired by and built on Wuber 2.9.31 by Anita Lift (GPL-3.0-only)
+## X-Website: https://github.com/FurkanZhlp/tankme-hire-a-tank
+## X-Curse-Project-ID: 1915150
+
+Core\Registry.lua
+Core\Locale.lua
+Core\Base.lua
+Core\Runtime.lua
+Core\Dungeons.lua
+Core\Tanking.lua
+Core\Prices.lua
+Core\Gear.lua
+Core\Notes.lua
+Theme\Tokens.lua
+Theme\Skins\Registry.lua
+Theme\Skins\ArcanePlasma.lua
+Theme\Skins\FelFire.lua
+Theme\Skins\LiquidGold.lua
+Theme\Skins\Molten.lua
+Theme\Skins\Frost.lua
+Theme\Skins\Shadow.lua
+Theme\Skins\DaylightDeluxe.lua
+Theme\Skins\MidnightNeon.lua
+Theme\Skins\ColorblindSafe.lua
+Theme\Anim.lua
+Theme\Widgets.lua
+Theme\Forms.lua
+Theme\Flow.lua
+Theme\Stack.lua
+FX\Effects.lua
+FX\Living\Motion.lua
+FX\Living\Particles.lua
+Net\Wire.lua
+Net\Booking.lua
+Net\Gear.lua
+Net\Party.lua
+Net\Chat.lua
+UI\Kit.lua
+UI\Phone.lua
+UI\Window.lua
+UI\Gear.lua
+UI\Map.lua
+UI\Home.lua
+UI\Booking.lua
+UI\Runs.lua
+UI\Party.lua
+UI\Tank.lua
+UI\Settings.lua
+UI\Toasts.lua

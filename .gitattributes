@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.tga binary
+*.ttf binary
+*.png binary
+*.blp binary
+*.ogg binary
+
+# Left out of GitHub's language statistics
+LICENSE linguist-documentation
+docs/** linguist-documentation

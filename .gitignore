@@ -1,0 +1,22 @@
+# Built packages and test pictures
+/dist/
+/.release/
+/pictures/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Secrets never belong in the repository
+.env
+.env.*
+
+# Editors and systems
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

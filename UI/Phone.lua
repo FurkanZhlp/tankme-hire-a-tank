@@ -22,7 +22,16 @@ function UI.DragFrom(f)
 	safe(f, "OnDragStop", function() UI.StopMoving() end)
 end
 
-local STATE_WORD = { requesting = "Asking", queued = "In line", accepted = "Accepted", invited = "Invited", ingroup = "Grouped", inside = "In the run" }
+-- What goes on, for the island at the top: a word and the tab it belongs to; nil: nothing
+local function live()
+	local word
+	for _, a in pairs(W.asks) do
+		if a.state == "yes" then return W.L["Yes!"], "Find" end
+		if a.state ~= "joined" then word = W.L["Asking"] end
+	end
+	if word then return word, "Find" end
+	if W.tanking then return W.Waiting() > 0 and W.L["Wanted"] or W.L["Tanking"], "Tank" end
+end
 
 function UI.BuildPhone(win)
 	local base = win:GetFrameLevel()
@@ -43,13 +52,6 @@ function UI.BuildPhone(win)
 	win.aura = T.NineSlice(win, "edge", 44, 0.4, "BACKGROUND", -7, 14, ph)
 	win.aura:SetColor("accent", 0.22)
 	win.slices = K.nine(win, T.MEDIA .. "screen", "BACKGROUND", -4, 504 / 512, 0, 898 / 1024, STATUS_H, -HOME_H)
-	-- the sheet carries on under the home strip
-	local foot = CreateFrame("Frame", nil, win)
-	foot:SetPoint("TOPLEFT", win, "BOTTOMLEFT", 0, 90)
-	foot:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", 0, -HOME_H)
-	ph.sheetEnd = T.NineSlice(win, "rounded", 43, 0.25, "BACKGROUND", -3, 0, foot)
-	ph.sheetEnd:SetColor("panel")
-
 	local bezel = CreateFrame("Frame", nil, win)
 	bezel:SetAllPoints(ph)
 	bezel:SetFrameLevel(base + 85)
@@ -94,8 +96,11 @@ function UI.BuildPhone(win)
 	island.live:Hide()
 	UI.DragFrom(island)
 	island:RegisterForClicks("LeftButtonUp")
-	safe(island, "OnClick", function() if W.RideLive() then UI.SelectTab("Book") UI.Show(UI.WantedScreen()) end end)
-	T.Tip(island, W.L["Your run"], W.L["Click to open your booking."], "ANCHOR_BOTTOM")
+	safe(island, "OnClick", function()
+		local _, tab = live()
+		if tab then UI.SelectTab(tab) end
+	end)
+	T.Tip(island, W.L["Right now"], W.L["Click to go to that page."], "ANCHOR_BOTTOM")
 	island:EnableMouse(false)
 	ph.clock = T.Text(bar, "body", "white", "CENTER", "bold")
 	ph.clock:SetPoint("CENTER", bar, "LEFT", earW / 2 - 4, midY)
@@ -115,7 +120,7 @@ function UI.BuildPhone(win)
 	T.Tip(ph.signal, W.L["Network"], function()
 		if not W.Wire.Online() then return W.L["Joining TankMe's network. This takes a moment after login."] end
 		local n = #W.TanksSorted()
-		return W.Plural(n, "Connected. %d tank online.", "Connected. %d tanks online.")
+		return W.Plural(n, "Connected. %d tank on the list.", "Connected. %d tanks on the list.")
 	end, "ANCHOR_BOTTOM")
 	ph.battery = T.Icon(right, "battery", 26, "white", "ARTWORK")
 	ph.battery:SetSize(26, 13)
@@ -144,7 +149,7 @@ function UI.BuildPhone(win)
 	safe(home, "OnLeave", function(self) self.bar.fill:SetColor(rest()) end)
 	T.Press(home, { fill = home.bar.fill })
 	safe(home, "OnClick", function() UI.Toggle(false) end)
-	T.Tip(home, W.L["Close TankMe"], W.L["Hides the app. Your booking carries on; the minimap button, /tankme or /hiretank opens it again."], "ANCHOR_BOTTOM")
+	T.Tip(home, W.L["Close TankMe"], W.L["Hides the app. Everything carries on; the minimap button, /tankme or /hiretank opens it again."], "ANCHOR_BOTTOM")
 	T.OnTheme(ph, function()
 		ph.paintArt()
 		ph.signal.dim:SetVertexColor(T.RGB("white", 0.28))
@@ -174,12 +179,11 @@ function UI.BuildPhone(win)
 			ph.signal.lit:SetTexCoord(0, n / 4, 0, 1)
 		end
 		ph.signal.lit:SetVertexColor(T.RGB("white"))
-		local live = W.RideLive()
-		local word = live and W.L[STATE_WORD[W.ride.state] or "Asking"] or ""
-		island.words:SetText(word)
-		shown(island.live, live)
-		island:SetWidth(live and math.max(K.ISLAND_W, 20 + (T.FitWidth(nil, word, "caption", "medium") or 50) + 24) or K.ISLAND_W)
-		island:EnableMouse(live)
+		local word = live()
+		island.words:SetText(word or "")
+		shown(island.live, word ~= nil)
+		island:SetWidth(word and math.max(K.ISLAND_W, 20 + (T.FitWidth(nil, word, "caption", "medium") or 50) + 24) or K.ISLAND_W)
+		island:EnableMouse(word ~= nil)
 	end
 	return ph
 end

@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: TankMe - Hire a Tank
-## Notes: Find and book a dungeon tank in seconds, or be the tank: your price, your dungeons, one click to take a player.
+## Notes: Brings dungeon tanks and players together. Tank: one switch and a note. Player: one click to ask.
 ## Author: Fletch
-## Version: 0.3.0
+## Version: 0.4.0
 ## IconTexture: Interface\AddOns\TankMeHire\Media\icon
 ## Category: Fletch
 ## SavedVariables: TankMeHireDB
@@ -15,11 +15,6 @@ Core\Registry.lua
 Core\Locale.lua
 Core\Base.lua
 Core\Runtime.lua
-Core\Dungeons.lua
-Core\Tanking.lua
-Core\Prices.lua
-Core\Gear.lua
-Core\Notes.lua
 Theme\Tokens.lua
 Theme\Skins\Registry.lua
 Theme\Skins\ArcanePlasma.lua
@@ -40,19 +35,13 @@ FX\Effects.lua
 FX\Living\Motion.lua
 FX\Living\Particles.lua
 Net\Wire.lua
-Net\Booking.lua
-Net\Gear.lua
-Net\Party.lua
+Net\Meet.lua
+Net\Finder.lua
 Net\Chat.lua
 UI\Kit.lua
 UI\Phone.lua
 UI\Window.lua
-UI\Gear.lua
-UI\Map.lua
-UI\Home.lua
-UI\Booking.lua
-UI\Runs.lua
-UI\Party.lua
+UI\Find.lua
 UI\Tank.lua
 UI\Settings.lua
 UI\Toasts.lua

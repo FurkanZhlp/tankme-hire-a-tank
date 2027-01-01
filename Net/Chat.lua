@@ -1,32 +1,21 @@
--- TankMe: players without TankMe ask in public chat. This reads "LF1M tank ZF" and "Tank LFG Mara" from the channels you
--- are in, from yells and from guild chat, and keeps them for ten minutes. It never writes: a whisper opens in your chat box
--- and you press Enter.
--- GPL-3.0-only (see LICENSE). No frames here.
+-- TankMe: players without TankMe ask in public chat. This reads "LF1M tank ZF" and "Tank LFG" from the channels you are
+-- in, from yells and from guild chat, and keeps them for ten minutes (W.others, Net/Finder.lua). It never writes: a whisper
+-- opens in your chat box and you press Enter. GPL-3.0-only (see LICENSE). No frames here.
 local _, W = ...
-local KEEP, MOST = 600, 40
-W.heard = {} -- newest first: { key, name, kind = "group" (needs a tank) or "tank" (offers), dungeon, text, at }
 
--- What people really type. Whole words, longest first
-local WORDS = {
-	{ "ragefire chasm", "rfc" }, { "ragefire", "rfc" }, { "rfc", "rfc" }, { "wailing caverns", "wc" }, { "wc", "wc" },
-	{ "deadmines", "vc" }, { "vc", "vc" }, { "shadowfang keep", "sfk" }, { "shadowfang", "sfk" }, { "sfk", "sfk" },
-	{ "blackfathom deeps", "bfd" }, { "blackfathom", "bfd" }, { "bfd", "bfd" }, { "stockades", "stocks" }, { "stockade", "stocks" },
-	{ "stocks", "stocks" }, { "gnomeregan", "gnomer" }, { "gnomer", "gnomer" }, { "razorfen kraul", "rfk" }, { "rfk", "rfk" },
-	{ "scarlet monastery graveyard", "smgy" }, { "sm graveyard", "smgy" }, { "sm gy", "smgy" }, { "sm library", "smlib" }, { "sm lib", "smlib" },
-	{ "sm armory", "smarm" }, { "sm armoury", "smarm" }, { "sm arm", "smarm" }, { "sm cathedral", "smcath" }, { "sm cath", "smcath" },
-	{ "scarlet monastery", "smcath" }, { "sm", "smcath" }, { "razorfen downs", "rfd" }, { "rfd", "rfd" }, { "uldaman", "ulda" }, { "ulda", "ulda" },
-	{ "zul farrak", "zf" }, { "zulfarrak", "zf" }, { "zf", "zf" }, { "maraudon", "mara" }, { "mara", "mara" },
-	{ "sunken temple", "st" }, { "temple of atal hakkar", "st" }, { "st", "st" }, { "blackrock depths", "brd" }, { "brd", "brd" },
-	{ "lower blackrock spire", "lbrs" }, { "lbrs", "lbrs" }, { "upper blackrock spire", "ubrs" }, { "ubrs", "ubrs" },
-	{ "dire maul east", "dme" }, { "dm east", "dme" }, { "dm e", "dme" }, { "dme", "dme" }, { "dire maul west", "dmw" }, { "dm west", "dmw" }, { "dmw", "dmw" },
-	{ "dire maul north", "dmn" }, { "dm north", "dmn" }, { "dmn", "dmn" }, { "dm tribute", "dmn" }, { "tribute", "dmn" }, { "dm", "vc" },
-	{ "scholomance", "scholo" }, { "scholo", "scholo" }, { "strat live", "stratl" }, { "stratholme live", "stratl" },
-	{ "strat ud", "stratu" }, { "strat undead", "stratu" }, { "stratholme undead", "stratu" }, { "stratholme", "stratu" }, { "strat", "stratu" },
-	{ "city of dalaran", "dalaran" }, { "alcaz prison", "alcaz" }, { "alcaz", "alcaz" }, { "blackmaw hold", "blackmaw" }, { "blackmaw", "blackmaw" },
-	{ "excavation site", "excav" }, { "krol dok", "kroldok" }, { "kroldok", "kroldok" }, { "ruins of lordaeron", "lordaeron" },
-	{ "drowned city", "drowned" }, { "hall of thanes", "thanes" }, { "shapers terrace", "shaper" }, { "shaper s terrace", "shaper" },
+-- A line counts when it names a dungeon, or asks in so many words (see plainly)
+local PLACES = {
+	"scarlet monastery graveyard", "lower blackrock spire", "temple of atal hakkar", "upper blackrock spire", "ruins of lordaeron",
+	"blackfathom deeps", "scarlet monastery", "stratholme undead", "blackrock depths", "shaper s terrace", "city of dalaran",
+	"dire maul north", "excavation site", "shadowfang keep", "shapers terrace", "stratholme live", "wailing caverns",
+	"dire maul east", "dire maul west", "hall of thanes", "ragefire chasm", "razorfen downs", "razorfen kraul", "blackmaw hold",
+	"sunken temple", "alcaz prison", "drowned city", "sm cathedral", "sm graveyard", "strat undead", "blackfathom", "scholomance",
+	"dm tribute", "gnomeregan", "shadowfang", "sm armoury", "sm library", "strat live", "stratholme", "zul farrak", "deadmines",
+	"sm armory", "stockades", "zulfarrak", "blackmaw", "dm north", "krol dok", "maraudon", "ragefire", "stockade", "strat ud",
+	"dm east", "dm west", "kroldok", "sm cath", "tribute", "uldaman", "gnomer", "scholo", "sm arm", "sm lib", "stocks", "alcaz",
+	"sm gy", "strat", "dm e", "lbrs", "mara", "ubrs", "ulda", "bfd", "brd", "dme", "dmn", "dmw", "rfc", "rfd", "rfk", "sfk", "dm",
+	"sm", "st", "vc", "wc", "zf",
 }
-table.sort(WORDS, function(a, b) if #a[1] ~= #b[1] then return #a[1] > #b[1] end return a[1] < b[1] end)
 
 local function strip(text) -- links to their words, colours and pictures away
 	return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h%[?(.-)%]?|h", "%1"):gsub("|T.-|t", " "))
@@ -49,43 +38,24 @@ local function wants(t, word)
 	if gap and #gap > 2 and (t:find(" tank here ") or t:find(" tank available ")) and not asksForIt(gap) then return false end -- ("lf healer for zf, tank here")
 	return gap ~= nil and #gap <= 24 and (gap == "" or gap:sub(-1) == " ") and not (" " .. gap):find(" can $") and not (" " .. gap):find(" as $")
 end
--- text -> "group" or "tank", dungeon id; nil when it is about something else
+local function place(t)
+	for _, w in ipairs(PLACES) do if t:find(" " .. w .. " ", 1, true) then return true end end
+	return false
+end
+local function plainly(t) return t:find(" lfg ") or t:find(" lf%d+m ") or t:find(" lf %a* ?tanks? ") or t:find(" tanks? lf ") end
+-- text -> "group" (needs a tank) or "tank" (is one); nil when it is about something else
 function W.ReadChat(text)
 	local t = plain(text)
 	if not (t:find(" tanks? ") or t:find(" prot ")) then return nil end
-	local kind
-	if wants(t, "lf%d*m?") or wants(t, "needs?") or wants(t, "looking for") or wants(t, "missing") then
-		kind = "group"
-	elseif t:find(" tank lf") or t:find(" tank looking ") or t:find(" tank here ") or t:find(" tank available ") or t:find(" can tank ")
-		or t:find(" as tank ") or t:find(" prot %a+ lf") then
-		kind = "tank"
-	elseif t:find(" lf%d*m ") or t:find(" lf%d* ?a? ?tank") or t:find(" needs? .-tank") or t:find(" looking for .-tank") or t:find(" tank needed ")
-		or t:find(" tank wanted ") or t:find(" lf .-tank") or t:find(" missing .-tank") or t:find(" only tank ") then
-		kind = "group"
-	elseif t:find(" lfg ") then
-		kind = "tank"
-	end
-	if not kind then return nil end
-	for _, w in ipairs(WORDS) do
-		if t:find(" " .. w[1] .. " ", 1, true) then return kind, w[2] end
-	end
+	if not (place(t) or plainly(t)) or t:find(" wt[bs] ") then return nil end
+	if wants(t, "lf%d*m?") or wants(t, "needs?") or wants(t, "looking for") or wants(t, "missing") then return "group" end
+	if t:find(" tank lf") or t:find(" tank looking ") or t:find(" tank here ") or t:find(" tank available ") or t:find(" can tank ")
+		or t:find(" as tank ") or t:find(" prot %a+ lf") then return "tank" end
+	if t:find(" lf%d*m ") or t:find(" lf%d* ?a? ?tank") or t:find(" needs? .-tank") or t:find(" looking for .-tank") or t:find(" tank needed ")
+		or t:find(" tank wanted ") or t:find(" lf .-tank") or t:find(" missing .-tank") or t:find(" only tank ") then return "group" end
+	if t:find(" lfg ") then return "tank" end
 end
 
-local function prune()
-	local t = W.Now()
-	for i = #W.heard, 1, -1 do
-		local h = W.heard[i]
-		if t - h.at > KEEP or i > MOST or W.db.blocked[h.key] then table.remove(W.heard, i) end
-	end
-end
-function W.Heard(kind, only)
-	prune()
-	local out = {}
-	for _, h in ipairs(W.heard) do
-		if h.kind == kind and (not only or only[h.dungeon]) and not (kind == "tank" and W.tanks[h.key]) then out[#out + 1] = h end
-	end
-	return out
-end
 -- The class of whoever wrote it, when the client knows them
 local function classOf(guid)
 	if type(GetPlayerInfoByGUID) ~= "function" or not W.Str(guid) then return nil end
@@ -97,20 +67,17 @@ function W.HearChat(text, name, guid)
 	text, name = W.Str(text), W.Str(name)
 	if not text or not name or #text > 400 then return end
 	local key = W.Key(name)
-	if not key or key == W.myKey or W.db.blocked[key] then return end
-	local kind, dungeon = W.ReadChat(text)
-	if not kind or not dungeon then return end
-	local class = kind == "tank" and classOf(guid)
-	if class and not W.TANK_CLASS[class] then return end
-	for i = #W.heard, 1, -1 do if W.heard[i].key == key then table.remove(W.heard, i) end end
-	local h = { key = key, name = name, kind = kind, dungeon = dungeon, text = W.Clean(strip(text), 90), at = W.Now() }
-	table.insert(W.heard, 1, h)
-	prune()
-	W.Fire("HEARD", h)
-	if kind == "tank" and W.db.watch[dungeon] then
-		W.db.watch[dungeon] = nil
-		W.Fire("WATCHED", h, dungeon, true)
-	end
+	if not key or key == W.myKey then return end
+	local kind = W.ReadChat(text)
+	if not kind then return end
+	local class = classOf(guid)
+	if kind == "tank" and class and not W.TANK_CLASS[class] then return end
+	local o = { key = key, name = name, kind = kind, class = class, text = W.Clean(strip(text), 90), source = "chat" }
+	if not W.AddOther(o) then return end
+	-- (they may have TankMe, too)
+	if kind == "tank" and W.Looking and W.Looking() or kind == "group" and W.TankState() == "open" then W.AskStranger(name, kind) end
+	W.Fire("OTHERS")
+	W.Fire("HEARD", o)
 end
 for _, event in ipairs({ "CHAT_MSG_CHANNEL", "CHAT_MSG_YELL", "CHAT_MSG_GUILD" }) do
 	W.On(event, function(text, name, ...) W.HearChat(text, name, (select(10, ...))) end) -- (the twelfth value is the writer's GUID)

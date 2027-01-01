@@ -16,7 +16,7 @@ local S = W.Theme and W.Theme.Skins
 if type(S) == "table" and type(S.PENDING) == "table" then
 	S.PENDING[#S.PENDING + 1] = { id = "colorblind_safe", build = function() return {
 	id = "colorblind_safe",
-	name = "Colourblind-Safe",
+	name = "Colour-Safe",
 	desc = "High-contrast blue and gold palette with clear shapes.",
 	particleKind = "shapes",
 	materialTex = "mat_colorblind_safe",

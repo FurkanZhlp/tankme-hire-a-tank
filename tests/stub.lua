@@ -4,7 +4,8 @@
 -- Simulated, because the addon's pages depend on it:
 --   anchors, sizes and scales; text widths and line breaks (measured by Python with the real fonts);
 --   textures, layers, strata and levels; scripts, events, timers, OnUpdate and animation groups that finish;
---   a player with a place, a group, a class, health and gear; the chat box, party chat and addon messages.
+--   a player with a group, a class and friends; the chat box, addon messages, channels that can be refused or split into
+--   copies (the way layers do it), and the game's Group Finder.
 -- Not simulated, because no test needs it:
 --   * a real mouse and keyboard: a test calls Click() or runs OnEnter itself, IsMouseOver() is always false
 --   * masks, rotation, desaturation, atlases, the game's own pictures and fonts: remembered or ignored, never painted
@@ -14,8 +15,8 @@
 -- A game function that is missing here is nil for the addon, as on a client that does not have it.
 --
 -- Given by client.py before this file runs:
---   ME            the player: name, class, level, map, zone, x, y, locale. A test may also set leader, inside, instance,
---                 instanceID, hp, armour, shield, form and wear (see "The player" below)
+--   ME            the player: name, class, level, locale. A test may also set leader, inside, locked, guild, trial and
+--                 target (see "The player" below)
 --   BIT           the functions of the bit library
 --   MeasureText   (text, font, size) -> width
 --   WrapCount     (text, font, size, width) -> number of lines
@@ -27,17 +28,14 @@ NOW = 100 -- the game's clock in seconds; only Tick() moves it
 SCREEN_W, SCREEN_H = 1366, 768
 
 GROUP = {}  -- the names of the other group members, party1 first
-PEOPLE = {} -- [name] = { class, role, hp, mana, dead, off, threat }: what the group's members are like
 
 ERRORS = {} -- every Lua error of a script or timer, and whatever the addon reports through W.Error
 ALL = {}    -- every frame ever made, oldest first
 EVENTS = {} -- [event] = { [frame] = true }
 TIMERS = {} -- timers that still have to run
-SENT = {}   -- addon messages: { prefix, text, route, target }
-SAID = {}   -- chat messages, as "PARTY: text"
+SENT = {}   -- addon messages: { prefix, text, route, target }; the target of a channel message is the channel's name
 CHAT = {}   -- lines the addon printed for the player only
--- Set when the addon calls the game: TIP_LINK (the item in the game's tooltip), INVITED (name), ACCEPTED, CHECKED (true), COUNTED (seconds), OPENCHAT (text),
--- CHANNEL (the channel it joined)
+-- Set when the addon calls the game: INVITED (name), OPENCHAT (text)
 
 -- The game's xpcall passes arguments on; Lua 5.1's does not
 local plainXpcall = xpcall
@@ -502,7 +500,6 @@ end
 ---------------------------------------------------------------------------
 -- Frames, buttons, edit boxes and status bars (one table serves them all)
 ---------------------------------------------------------------------------
--- Painted for a status bar: _barColor, _value, _high
 local Frame = {}
 
 -- Scripts. Run is not in the game: it calls a script and keeps its error for the test
@@ -537,7 +534,6 @@ local function runForTree(frame, name)
 		if child._shown and child._parent == frame and child._children then runForTree(child, name) end
 	end
 	frame:Run(name)
-	if name == "OnHide" then frame._body, frame._wears = nil, nil end
 end
 function Frame:Show()
 	if self._shown then return end
@@ -637,32 +633,7 @@ function Frame:GetCursorPosition() return 0 end
 function Frame:GetNumLetters() return #(self._text or "") end
 function Frame:GetMaxLetters() return 0 end
 
--- 3D figures. _body: whose it is, "player" or "race 2 3"; _wears: the pieces that were tried on. Nothing stays in one that is hidden
-function Frame:SetUnit(unit)
-	if not self:IsVisible() then return end
-	self._body, self._wears = unit, {}
-	C_Timer.After(0.1, function() self:Run("OnModelLoaded") end)
-end
-function Frame:SetCustomRace(race, sex)
-	assert(self._type == "DressUpModel" and (sex == 0 or sex == 1))
-	if not self:IsVisible() then return end
-	self._body, self._wears = "race " .. race .. " " .. sex, { "own clothes" }
-	C_Timer.After(BODY_LOADS or 0.1, function()
-		if not self._body then return end
-		self._wears = { "own clothes" }
-		self:Run("OnModelLoaded")
-	end)
-end
-function Frame:Undress() self._wears = {} end
-function Frame:TryOn(link)
-	assert(link:match("^item:%d+"))
-	self._wears[#self._wears + 1] = tonumber(link:match("item:(%d+)"))
-end
-function Frame:SetFacing(facing) self._facing = facing end
-
--- Status bars
-function Frame:SetStatusBarTexture() self._barColor = self._barColor or { 1, 1, 1, 1 } end
-function Frame:SetStatusBarColor(r, g, b, a) self._barColor = { r, g, b, a or 1 } end
+-- Sliders
 function Frame:SetMinMaxValues(low, high) self._low, self._high = low, high end
 function Frame:GetMinMaxValues() return self._low or 0, self._high or 1 end
 function Frame:SetValue(value) self._value = value end
@@ -778,7 +749,7 @@ end
 
 function GetTime() return NOW end
 function debugprofilestop() return NOW * 1000 end
-time, date = os.time, os.date -- (the real clock: only for "today" and the day of a run)
+function time() return 1800000000 + math.floor(NOW) end -- (a test that starts a second game hands the clock on, see NOW)
 function GetGameTime() return 21, 34 end
 function GetFramerate() return 60 end
 
@@ -796,13 +767,6 @@ screenFrame("WorldFrame")
 CreateFrame("Frame", "Minimap", UIParent)
 Minimap:SetSize(140, 140)
 Minimap:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -20, -20)
-
-CreateFrame("GameTooltip", "GameTooltip", UIParent)
-GameTooltip:Hide()
-GameTooltip.SetOwner = noop
-GameTooltip.AddLine, GameTooltip.SetText = noop, noop
-GameTooltip.ClearLines = noop
-function GameTooltip:SetHyperlink(link) TIP_LINK = link end
 
 DEFAULT_CHAT_FRAME = {}
 function DEFAULT_CHAT_FRAME.AddMessage(_, text) CHAT[#CHAT + 1] = text end
@@ -842,138 +806,35 @@ function geterrorhandler()
 end
 function securecallfunction(fn, ...) return fn(...) end
 hooksecurefunc = noop
--- The game's box for a group invite. A test puts it up with POPUP = { which = "PARTY_INVITE" }; DECLINED tells if the
--- invite was turned down, which hiding the box does unless it is marked as accepted
-function StaticPopup_FindVisible(which) if POPUP and POPUP.which == which then return POPUP end end
-function StaticPopup_Hide(which)
-	if not POPUP or POPUP.which ~= which then return end
-	if not POPUP.inviteAccepted then DECLINED = true end
-	POPUP = nil
-end
-
--- There, but empty: the addon finds no function in them
-C_Texture, C_UnitAuras, C_FriendList = {}, {}, {}
+-- There, but empty: the addon finds no function in it
+C_Texture = {}
 
 ---------------------------------------------------------------------------
 -- The player, set through ME
 ---------------------------------------------------------------------------
---   leader               leads the group
---   inside               is in a dungeon
---   instance, instanceID the dungeon's name and map id, as the game tells them (nil: the game says nothing)
---   hp, armour           numbers of the character
---   shield               carries one
---   form                 stance or form: 2 is a warrior's Defensive Stance, 1 a druid's bear form
---   wear                 durability of the gear, 0 to 100
---   locked               the game holds addon messages back
+--   leader    leads the group
+--   inside    is in a dungeon
+--   battle    is in a battleground
+--   locked    the game holds addon messages back
+--   guild     the name of the guild, nil without one
+--   trial     a trial account
+--   target    the name of the player who is the target
 function UnitIsGroupLeader() return ME.leader == true end
-function IsInInstance() return ME.inside == true, ME.inside and "party" or "none" end
-function GetInstanceInfo()
-	if ME.instance then return ME.instance, "party", 1, "", 5, 0, false, ME.instanceID end
-end
-function UnitArmor() return ME.armour or 3000, ME.armour or 3000 end
-function UnitDefenseSkill() return 300, 40 end
-function GetShapeshiftForm() return ME.form or 1 end
-function GetInventoryItemDurability(slot)
-	if slot < 11 then return ME.wear or 80, 100 end
-end
+function IsInInstance() return ME.inside == true or ME.battle == true, ME.battle and "pvp" or ME.inside and "party" or "none" end
+function IsTrialAccount() return ME.trial == true end
 
 ---------------------------------------------------------------------------
--- Worn gear. Wear("plate") dresses the player in one of the sets; ME.shield = false takes the shield off again.
----------------------------------------------------------------------------
-LOADING = {} -- [item id] = true: the client has not loaded this item yet
-WORN = {}    -- [slot] = item link
-local ITEMS = {} -- [item id] = { name, quality, item level, kind }
-local SETS = { -- { slot, item id, name, quality, item level, kind, enchant }
-	plate = {
-		{ 1, 12640, "Lionheart Helm", 4, 61, "INVTYPE_HEAD", 1503 },
-		{ 2, 18404, "Onyxia Tooth Pendant", 4, 74, "INVTYPE_NECK" },
-		{ 3, 12557, "Ebonsteel Spaulders", 3, 57, "INVTYPE_SHOULDER" },
-		{ 5, 11195, "Deathbone Chestplate", 3, 61, "INVTYPE_CHEST" },
-		{ 6, 14620, "Deathbone Girdle", 3, 61, "INVTYPE_WAIST" },
-		{ 7, 14623, "Deathbone Legguards", 3, 61, "INVTYPE_LEGS" },
-		{ 8, 14621, "Deathbone Sabatons", 3, 61, "INVTYPE_FEET" },
-		{ 9, 12550, "Runed Golem Shackles", 3, 58, "INVTYPE_WRIST" },
-		{ 10, 13072, "Stonegrip Gauntlets", 3, 52, "INVTYPE_HAND" },
-		{ 11, 11669, "Naglering", 3, 54, "INVTYPE_FINGER" },
-		{ 12, 10795, "Drakeclaw Band", 3, 56, "INVTYPE_FINGER" },
-		{ 13, 10779, "Demon's Blood", 2, 51, "INVTYPE_TRINKET" },
-		{ 15, 13397, "Stoneskin Gargoyle Cape", 3, 61, "INVTYPE_CLOAK" },
-		{ 16, 12584, "Quel'Serrar", 4, 71, "INVTYPE_WEAPONMAINHAND", 1900 },
-		{ 17, 12602, "Draconian Deflector", 3, 63, "INVTYPE_SHIELD", 929 },
-		{ 18, 12651, "Blackcrow", 3, 59, "INVTYPE_RANGEDRIGHT" },
-	},
-	cloth = {
-		{ 1, 9429, "Miner's Hat of the Deep", 2, 46, "INVTYPE_HEAD" },
-		{ 5, 6622, "Robes of the Lich", 3, 44, "INVTYPE_ROBE" },
-		{ 7, 7554, "Wizard's Pantaloons", 2, 42, "INVTYPE_LEGS" },
-		{ 8, 9936, "Aboriginal Footwraps", 1, 38, "INVTYPE_FEET" },
-		{ 16, 9452, "Hydrocane", 3, 45, "INVTYPE_2HWEAPON", 1903 },
-	},
-}
-for _, set in pairs(SETS) do
-	for _, item in ipairs(set) do ITEMS[item[2]] = { item[3], item[4], item[5], item[6] } end
-end
-function Wear(name)
-	WORN = {}
-	for _, item in ipairs(SETS[name]) do
-		WORN[item[1]] = "|cffffffff|Hitem:" .. item[2] .. ":" .. (item[7] or "") .. ":::::::60:::::::|h[" .. item[3] .. "]|h|r"
-	end
-	Fire("PLAYER_EQUIPMENT_CHANGED", 1)
-end
-function GetInventoryItemLink(_, slot)
-	if slot ~= 17 or ME.shield ~= false then return WORN[slot] end
-end
-function IconKind(icon) return ITEMS[icon - 130000] and ITEMS[icon - 130000][4] end
-local function itemOf(link)
-	local id = tonumber(link:match("item:(%d+)"))
-	return ITEMS[id], id
-end
-C_Item = {}
-function C_Item.GetItemInfo(link)
-	local item, id = itemOf(link)
-	if not item or LOADING[id] then return nil end
-	return item[1], "|Hitem:" .. id .. "|h[" .. item[1] .. "]|h", item[2], item[3], 0, "Armor", "", 1, item[4], 130000 + id
-end
-function C_Item.GetItemInfoInstant(link)
-	local item, id = itemOf(link)
-	if item then return id, "Armor", "", item[4], 130000 + id end
-end
-function C_Item.GetDetailedItemLevelInfo(link)
-	local item = itemOf(link)
-	return item and item[3]
-end
-
-C_Map = {}
-function C_Map.GetBestMapForUnit() return ME.map end
-function C_Map.GetMapInfo(id) return { name = ME.zone, mapID = id } end
-function C_Map.GetPlayerMapPosition()
-	return { GetXY = function() return ME.x, ME.y end }
-end
-function C_Map.GetMapArtLayers()
-	return { { layerWidth = 1002, layerHeight = 668, tileWidth = 256, tileHeight = 256 } }
-end
-function C_Map.GetMapArtLayerTextures() -- (numbers, so client.py paints plain tiles)
-	local tiles = {}
-	for i = 1, 12 do tiles[i] = 9000 + i end
-	return tiles
-end
-
----------------------------------------------------------------------------
--- The group, set through GROUP and PEOPLE
+-- The group, set through GROUP
 ---------------------------------------------------------------------------
 local function nameOf(unit)
 	if unit == "player" then return ME.name end
+	if unit == "target" then return ME.target end
 	local index = tostring(unit):match("^party(%d)$")
 	return index and GROUP[tonumber(index)]
 end
-local function person(unit)
-	local name = nameOf(unit)
-	return name and PEOPLE[name] or {}
-end
-
 function IsInGroup() return #GROUP > 0 end
 function IsInRaid() return false end
-function IsInGuild() return false end
+function IsInGuild() return ME.guild ~= nil end
 function GetNumGroupMembers() return #GROUP > 0 and #GROUP + 1 or 0 end
 
 function UnitExists(unit) return nameOf(unit) ~= nil end
@@ -985,59 +846,146 @@ function UnitFullName(unit) return nameOf(unit), "Forever" end
 function UnitGUID(unit) return nameOf(unit) and "Player-1-" .. nameOf(unit) end
 
 function UnitClass(unit)
-	local class = unit == "player" and ME.class or person(unit).class or "ROGUE"
+	local class = unit == "player" and ME.class or "ROGUE"
 	return class, class
 end
 function UnitLevel() return ME.level end
-function UnitRace() return "Orc", "Orc", 2 end
-function UnitSex() return ME.sex or 2 end
-function UnitIsVisible(unit) return NEAR == true and unit ~= "target" end -- (NEAR: the group is close enough to be drawn)
-function GetInventorySlotInfo(name) return 1, "Interface\\PaperDoll\\UI-PaperDoll-Slot-" .. name end
+function UnitIsPlayer(unit) return nameOf(unit) ~= nil end
+function UnitIsEnemy() return false end
 -- Everybody the client knows by GUID: PLAYERS[guid] = class
 PLAYERS = {}
 function GetPlayerInfoByGUID(guid) if PLAYERS[guid] then return PLAYERS[guid], PLAYERS[guid] end end
 function UnitFactionGroup() return "Horde", "Horde" end
-function UnitGroupRolesAssigned(unit) return person(unit).role or "NONE" end
-
-function UnitHealth(unit) return unit == "player" and (ME.hp or 4200) or person(unit).hp or 80 end
-function UnitHealthMax(unit) return unit == "player" and (ME.hp or 4200) or 100 end
-function UnitPower(unit) return person(unit).mana or 70 end
-function UnitPowerMax() return 100 end
-function UnitIsDeadOrGhost(unit) return person(unit).dead == true end
-function UnitIsConnected(unit) return not person(unit).off end
-function UnitThreatSituation(unit) return person(unit).threat end
 function UnitIsAFK() return false end
 function UnitAffectingCombat() return false end
 function InCombatLockdown() return false end
 
 C_PartyInfo = {}
-function C_PartyInfo.InviteUnit(name) INVITED = name end
-function C_PartyInfo.DoReadyCheck() CHECKED = true end
-function C_PartyInfo.DoCountdown(seconds) COUNTED = seconds end
-function AcceptGroup() ACCEPTED = true end
+INVITES = {} -- every invite, the newest last: INVITED is that one
+function C_PartyInfo.InviteUnit(name) INVITED, INVITES[#INVITES + 1] = name, name end
 
 ---------------------------------------------------------------------------
 -- Chat and addon messages. flow.py carries SENT to the other clients
 ---------------------------------------------------------------------------
-CHANNELS = { LookingForGroup = 4 } -- the game's own, by name
+IN = {}      -- [channel] = the copy of it this client sits in. Only clients in the same copy hear each other
+REFUSED = {} -- [channel] = true: the game does not let this client in
+LOCKED = {}  -- [channel] = true: somebody put a password on it
+COPY = 1     -- the copy a client gets when it joins
+JOINS, DIALOG = 0, nil -- how often the addon asked to join; the channel whose password the game asks for
+local DEAD = {}    -- [channel] = true: refused. It stays in the list with its number and takes nothing
+local PENDING = {} -- [channel] = true: the game did not answer the join yet, and takes nothing before
+local function channelsIn()
+	local names = {}
+	for name in pairs(IN) do names[#names + 1] = name end
+	for name in pairs(DEAD) do names[#names + 1] = name end
+	table.sort(names)
+	return names
+end
 function GetChannelName(channel)
 	if channel == 1 then return 1, "General" end
-	if channel == CHANNEL then return 5, channel end
-	if CHANNELS[channel] then return CHANNELS[channel], channel end
+	for i, name in ipairs(channelsIn()) do if name == channel then return 4 + i, name end end
 	return 0
 end
-function JoinTemporaryChannel(name) CHANNEL = name end
+function JoinTemporaryChannel(name)
+	JOINS = JOINS + 1
+	if ME.battle then error("the game says no in a battleground") end
+	if IN[name] or DEAD[name] then return end -- (asking twice does nothing)
+	if LOCKED[name] then
+		C_Timer.After(0.25, function() DIALOG = name Fire("CHANNEL_PASSWORD_REQUEST", name) end)
+		return
+	end
+	local kind = REFUSED[name] and "NOT_ALLOWED_IN_CHANNEL" or "YOU_CHANGED"
+	if REFUSED[name] then DEAD[name] = true else IN[name], PENDING[name] = COPY, true end
+	C_Timer.After(0.25, function()
+		PENDING[name] = nil
+		if not NO_NOTICE then Fire("CHAT_MSG_CHANNEL_NOTICE", kind, "", "", "5. " .. name, "", "", 0, 5, name) end
+	end)
+end
+function StaticPopup_Hide(which, name) if which == "CHAT_CHANNEL_PASSWORD" and DIALOG == name then DIALOG = nil end end
+LEAVE_TAKES = 0 -- seconds until the game has left a channel
+function LeaveChannelByName(name)
+	local function out() IN[name], DEAD[name] = nil, nil end
+	if LEAVE_TAKES == 0 then out() else C_Timer.After(LEAVE_TAKES, out) end
+end
 function ChatFrame_OpenChat(text) OPENCHAT = text end
+ERR_CHAT_PLAYER_NOT_FOUND_S = "No player named '%s' is currently playing."
+FILTERS = {} -- [event] = the functions that may keep a line out of the chat
+function ChatFrame_AddMessageEventFilter(event, fn)
+	FILTERS[event] = FILTERS[event] or {}
+	table.insert(FILTERS[event], fn)
+end
+-- A line of the game: the addon hears it, and it is written into the chat unless a filter keeps it out. Two chat windows ask
+-- the filters, one before and one after the addon's own handler: the game promises no order
+function SystemLine(text)
+	local function hidden()
+		for _, fn in ipairs(FILTERS.CHAT_MSG_SYSTEM or {}) do if fn(DEFAULT_CHAT_FRAME, "CHAT_MSG_SYSTEM", text) then return true end end
+	end
+	local first = hidden()
+	Fire("CHAT_MSG_SYSTEM", text)
+	local second = hidden()
+	assert(first == second, "one window shows the line and the other does not")
+	if not first then CHAT[#CHAT + 1] = text end
+end
 
 C_ChatInfo = {}
 function C_ChatInfo.RegisterAddonMessagePrefix() return true end
+function C_ChatInfo.InChatMessagingLockdown() return ME.locked == true end
 function C_ChatInfo.SendAddonMessage(prefix, text, route, target)
 	assert(#text <= 255)
 	if ME.locked then return 11 end -- (as in some boss fights: Enum.SendAddonMessageResult.AddOnMessageLockdown)
-	SENT[#SENT + 1] = { prefix, text, route, tostring(target) }
+	if route == "CHANNEL" then
+		target = channelsIn()[target - 4]
+		if not target or DEAD[target] or PENDING[target] then return 7 end
+	end
+	if not ME.trial then SENT[#SENT + 1] = { prefix, text, route, tostring(target) } end -- (a trial account hears "sent", too)
 	return 0
 end
-function C_ChatInfo.SendChatMessage(text, route) SAID[#SAID + 1] = route .. ": " .. text end
+
+---------------------------------------------------------------------------
+-- Friends: FRIENDS = { { name = "Ana Smith", connected = true } }, BNET = { { characterName = "Ana Smith", isOnline = true } }
+---------------------------------------------------------------------------
+FRIENDS, BNET = {}, {}
+C_FriendList, C_BattleNet = {}, {}
+function C_FriendList.ShowFriends() end
+function C_FriendList.GetNumFriends() return #FRIENDS end
+function C_FriendList.GetFriendInfoByIndex(i) return FRIENDS[i] end
+function BNGetNumFriends() return #BNET, #BNET end
+function C_BattleNet.GetFriendAccountInfo(i) return { gameAccountInfo = BNET[i] } end
+
+---------------------------------------------------------------------------
+-- The Group Finder. LISTINGS = { { name, class, level, members, tanks, tank, comment, activities } }; the results come a
+-- moment after a search. SEARCHES counts the searches; CLICKING is true while a click or a typed command runs: the game
+-- refuses a search at any other time
+---------------------------------------------------------------------------
+LISTINGS, SEARCHES, CLICKING = {}, 0, false
+local ACTIVITIES = { [1] = "Deadmines", [2] = "Zul'Farrak", [3] = "Maraudon", [4] = "Scholomance" }
+C_LFGList = {}
+function C_LFGList.GetAvailableCategories() return { 2, 114 } end
+function C_LFGList.GetLfgCategoryInfo(id) return { name = id == 2 and "Dungeons" or "Raids" } end
+function C_LFGList.GetAvailableActivityGroups() return { 7 } end
+function C_LFGList.GetAvailableActivities(_, group) return group == 7 and { 1, 2 } or { 3, 4 } end
+function C_LFGList.GetActivityInfoTable(id) return { shortName = ACTIVITIES[id], fullName = ACTIVITIES[id] } end
+function C_LFGList.GetAvailableLanguageSearchFilter() return { "enUS", "deDE" } end
+function C_LFGList.Search(category, _, _, languages, _, _, activities)
+	assert(CLICKING, "a search outside of a click")
+	assert(category == 2 and languages.enUS and #activities == 4)
+	SEARCHES = SEARCHES + 1
+	C_Timer.After(0.3, function() Fire("LFG_LIST_SEARCH_RESULTS_RECEIVED") end)
+end
+function C_LFGList.GetSearchResults()
+	local ids = {}
+	for i = 1, #LISTINGS do ids[i] = i end
+	return #ids, ids
+end
+function C_LFGList.GetSearchResultInfo(id)
+	local l = LISTINGS[id]
+	return { numMembers = l.members or 1, leaderName = l.name, comment = l.comment or "", activityIDs = l.activities or { 2 }, hasSelf = l.name == ME.name }
+end
+function C_LFGList.GetSearchResultLeaderInfo(id)
+	local l = LISTINGS[id]
+	return { name = l.name, classFilename = l.class, level = l.level, soloRoleTank = l.tank == true }
+end
+function C_LFGList.GetSearchResultMemberCounts(id) return { TANK = LISTINGS[id].tanks or 0, HEALER = 0, DAMAGER = 1 } end
 
 ---------------------------------------------------------------------------
 -- Small helpers the game adds to Lua

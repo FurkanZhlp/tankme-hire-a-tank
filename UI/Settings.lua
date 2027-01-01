@@ -77,7 +77,7 @@ local function build(win)
 		b.name:SetText(info.name)
 		b:RegisterForClicks("LeftButtonUp")
 		b.id = id
-		safe(b, "OnClick", function() T.SetTheme(id) W.Sound("click") UI.UpdateSettings() end)
+		safe(b, "OnClick", function() T.SetTheme(id) UI.UpdateSettings() end)
 		T.Tip(b, info.name, info.desc)
 		T.Press(b)
 		st.tiles[i] = b
@@ -92,9 +92,9 @@ local function build(win)
 	st.fx:SetPoint("LEFT")
 	fxg:Row({ title = W.L["Effects"], sub = W.L["Pulses, sweeps and moving looks"], below = holder, tip = false })
 	toggle(fxg, "reduceMotion", W.L["Reduce motion"], "", W.L["Nothing slides, grows, pulses or turns. Pages fade in place instead."])
-	toggle(fxg, "sound", W.L["Sounds"], W.L["Pings and chimes"], W.L["A sound when a tank accepts, a player asks, and when a run ends."])
+	toggle(fxg, "sound", W.L["Sounds"], W.L["Pings and chimes"], W.L["A sound when a tank says yes and when a player asks for you."])
 	toggle(fxg, "soundMaster", W.L["Sounds on the Master channel"], W.L["Heard with Sound Effects off"], W.L["TankMe's sounds then follow the Master volume."])
-	toggle(fxg, "toasts", W.L["Notes on screen"], W.L["Small cards at the top"], W.L["When a tank accepts, a player asks for you, or a tank you wait for opens."])
+	toggle(fxg, "toasts", W.L["Notes on screen"], W.L["Small cards at the top"], W.L["When a tank says yes, a player asks for you, or a tank shows up after you looked for one."])
 
 	local wg = group(W.L["This window"])
 	local sh = CreateFrame("Frame", nil, wg)
@@ -118,14 +118,15 @@ local function build(win)
 
 	local pg = group(W.L["People"])
 	toggle(pg, "listenChat", W.L["Read public chat"], W.L["Players without TankMe"], W.L["Lists the tanks and groups that ask in your channels, in yells and in guild chat. TankMe never writes there: it only fills in your chat box."])
-	toggle(pg, "shareGear", W.L["Show my gear"], W.L["Your score and your pieces"], W.L["To everyone while you are open or paused as a tank, and to a tank you book. Anyone near you can inspect you in the game anyway."], false, function() W.BeaconSoon(1) end)
 	toggle(pg, "streamHide", W.L["Hide names"], W.L["For streaming"], W.L["Other players show as Player 1, Player 2 and so on, only on your screen."])
 	st.hidden = pg:Row({ title = W.L["Hidden players"], right = "button", value = W.L["Show all"], tip = false, onClick = function()
-		W.db.blocked = {}
 		UI.Toast(W.L["Everybody is shown again"], "check")
-		W.AskTanks()
+		W.ShowEverybody()
 		UI.UpdateSettings()
 	end })
+	local ng = group(W.L["Connection"])
+	st.net = ng:Row({ title = W.L["TankMe's network"], right = "button", value = W.L["Details"], onClick = UI.PrintStatus,
+		tip = { body = W.L["Writes into your chat window how TankMe reaches other players. Only you see it. The same as /tankme status."] } })
 	local ag = group(W.L["About"])
 	ag:Row({ title = "TankMe " .. W.VERSION, sub = W.L["Built on Wuber by Anita Lift. Free software: GPL version 3 only, without warranty."], tip = false })
 end
@@ -137,6 +138,9 @@ function UI.UpdateSettings()
 	local n = 0
 	for _ in pairs(W.db.blocked) do n = n + 1 end
 	st.hidden:SetSub(W.Plural(n, "%d hidden", "%d hidden"))
+	local inside = 0
+	for _, channel in ipairs(W.CHANNELS) do if W.Wire.Index(channel) then inside = inside + 1 end end
+	st.net:SetSub(W.Lf("%d of %d channels, %s", inside, #W.CHANNELS, W.Plural(#W.Circle(), "%d player to ask by whisper", "%d players to ask by whisper")))
 	local y = 28
 	st.look:SetPoint("TOPLEFT", st.clip.content, "TOPLEFT", PAD, -y)
 	y = y + st.look:GetHeight() + 38

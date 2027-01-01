@@ -1,8 +1,8 @@
 """Paints the pictures of the README: python tools/gallery.py. GPL-3.0-only (see LICENSE).
 
-Lets the test simulation (tests/flow.py and tests/offers.py) paint twelve pages on a dark background and
-joins them, three at a time under a heading, into docs/images/book.png, tank.png, offers.png and party.png. Run it after a change to a
-page that is shown there.
+Lets the test simulation (tests/flow.py) paint six pages on a dark background and joins them, three at a
+time under a heading, into docs/images/find.png and tank.png. Run it after a change to a page that is
+shown there.
 Needs lupa and Pillow: python -m pip install -r tests/requirements.txt
 """
 import os
@@ -17,11 +17,9 @@ TESTS = os.path.join(ROOT, "tests")
 FONT = os.path.join(ROOT, "Media", "fonts", "Inter-Bold.ttf")
 IMAGES = os.path.join(ROOT, "docs", "images")
 
-GALLERY = {  # name of the picture: heading, the test that paints the pages, the pages
-    "book": ("Book a tank in a few clicks", "flow.py", ["07_home", "59_list_chat", "50_confirm_profile"]),
-    "tank": ("Or be the tank", "flow.py", ["33_tank_queue", "51_how_you_tank", "58_tank_chat"]),
-    "offers": ("Your prices, and gear you can check", "offers.py", ["71_prices_each", "78_prices_auto", "75_gear"]),
-    "party": ("Run the group", "flow.py", ["53_party", "54_party_notes", "15_accepted"]),
+GALLERY = {  # name of the picture: heading, the pages
+    "find": ("Need a tank? Ask one.", ["04_list", "05_asking", "07_yes"]),
+    "tank": ("You are the tank? Flip the switch.", ["03_tank_off", "06_tank_wanted", "12_tank_groups"]),
 }
 
 BACKGROUND = (17, 20, 25)
@@ -36,19 +34,15 @@ BOTTOM = 34
 
 
 def paint_pages(folder):
-    """Has the simulation paint the pages we need into the folder, with both tests at the same time."""
+    """Has the simulation paint the pages we need into the folder."""
     env = dict(os.environ, TM_BG=",".join(map(str, BACKGROUND)), PYTHONIOENCODING="utf-8")
-    running = []
-    for test in sorted({test for _, test, _ in GALLERY.values()}):
-        pages = [name for _, by, names in GALLERY.values() if by == test for name in names]
-        command = [sys.executable, os.path.join(TESTS, test), "--pictures", folder, *pages]
-        running.append((test, pages, subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)))
-    for test, pages, process in running:
-        output = process.communicate()[0]
-        missing = [name for name in pages if not os.path.isfile(os.path.join(folder, name + ".png"))]
-        if process.returncode or missing:
-            print(output.decode("utf-8", "replace"))
-            sys.exit(f"{test} failed." if process.returncode else "Not painted: " + ", ".join(missing))
+    wanted = [page for _, pages in GALLERY.values() for page in pages]
+    done = subprocess.run([sys.executable, os.path.join(TESTS, "flow.py"), "--pictures", folder, *wanted], env=env,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    missing = [page for page in wanted if not os.path.isfile(os.path.join(folder, page + ".png"))]
+    if done.returncode or missing:
+        print(done.stdout.decode("utf-8", "replace"))
+        sys.exit("flow.py failed." if done.returncode else "Not painted: " + ", ".join(missing))
 
 
 def load_page(path):
@@ -75,7 +69,7 @@ def main():
     os.makedirs(IMAGES, exist_ok=True)
     with tempfile.TemporaryDirectory() as folder:
         paint_pages(folder)
-        for name, (heading, _, pages) in GALLERY.items():
+        for name, (heading, pages) in GALLERY.items():
             image = join(heading, [load_page(os.path.join(folder, page + ".png")) for page in pages])
             path = os.path.join(IMAGES, name + ".png")
             image.save(path, optimize=True)

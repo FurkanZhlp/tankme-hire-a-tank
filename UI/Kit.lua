@@ -8,14 +8,14 @@ W.UI = UI
 
 local K = {
 	WIN_W = 360, WIN_H = 600, TOP_H = 56, STATUS_H = 26, HOME_H = 15, BEZEL = 8, ISLAND_W = 92, ISLAND_H = 20,
-	PAD = 18, INNER = 324, SHEET_TOP = 120, SHEET_HIDDEN = 70, MAP_H = 162, LIST_TOP = 114, SEARCH_H = 38, CHIP_ROW_H = 32,
+	PAD = 18, INNER = 324,
 	SLICE_CAP = 126,
 }
 K.BODY_H = K.WIN_H - K.TOP_H
 UI.K = K
-UI.HEAD_ROW, UI.HEAD_H, UI.TABBAR_H = 44, 56, 56
+UI.HEAD_H, UI.TABBAR_H = 56, 56
 local shown = nil -- (K.shown, set below)
-local ui = { tab = "Book", screen = "home", tabs = {}, screens = {}, search = "", list = false, scroll = 0 }
+local ui = { tab = "Find", tabs = {} }
 UI.state = ui
 
 function K.safe(frame, script, fn)
@@ -27,20 +27,6 @@ end
 function K.shown(region, on) if on then region:Show() else region:Hide() end end
 shown = K.shown
 function K.clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
-function K.money(c) return (c or 0) > 0 and W.Money(c) or W.L["Free"] end
--- What a tank asks for that dungeon; with none chosen, where their prices start. among: only these count (entries of W.DUNGEONS)
-function K.price(tank, dungeon, among)
-	if dungeon and tank.prices[dungeon] then return K.money(tank.prices[dungeon]) end
-	local low, high = tank.low, tank.high
-	if among then
-		local lo, hi = W.PriceRange(tank, among)
-		if lo then low, high = lo, hi end
-	end
-	if low == high then return K.money(low) end
-	return low > 0 and W.Lf("from %s", K.money(low)) or W.Lf("up to %s", K.money(high))
-end
--- The name of a dungeon where there is little room
-function K.shortName(id) return (W.DungeonName(id):gsub("^Scarlet Monastery: ", "SM: "):gsub("^(Excavation Site): .*", "%1")) end
 function K.initial(name)
 	local ch = tostring(name or ""):match("^[%z\1-\127\194-\244][\128-\191]*") or "?"
 	return #ch == 1 and ch:upper() or ch
@@ -56,12 +42,6 @@ function K.className(token)
 	local names = LOCALIZED_CLASS_NAMES_MALE
 	return type(names) == "table" and names[token] or CLASS[token] or W.L["Tank"]
 end
-function K.stars(tank)
-	if tank.runs == 0 then return W.L["New tank"] end
-	if tank.rating <= 0 then return W.Plural(tank.runs, "%d run", "%d runs") end
-	return W.Lf("%s stars (%d)", string.format("%.1f", tank.rating), tank.runs)
-end
-
 -- A background picture in nine pieces, so its round corners never stretch
 function K.nine(frame, path, layer, sub, u1, v0, v1, top, bottom)
 	local cap, w = K.SLICE_CAP, K.WIN_W
@@ -102,139 +82,37 @@ function K.glassBed(name, sheet)
 	if M and type(M.GlassBed) == "function" then pcall(M.GlassBed, name, sheet) end
 end
 
--- A person on their shield: the class's colour and sign, the rim in the metal of the tank's rank. Healers and damage
--- dealers stand on a round disc.
+-- A person on their shield: the class's colour and sign, a steel rim. Who is no tank stands on a round disc with the first
+-- letter of their name, or how many they are.
 local HUE = { WARRIOR = { 0.78, 0.61, 0.43 }, PALADIN = { 0.96, 0.55, 0.73 }, DRUID = { 1, 0.49, 0.04 }, HUNTER = { 0.67, 0.83, 0.45 },
 	MAGE = { 0.25, 0.78, 0.92 }, ROGUE = { 1, 0.96, 0.41 }, PRIEST = { 0.92, 0.92, 0.92 }, WARLOCK = { 0.53, 0.53, 0.93 }, SHAMAN = { 0, 0.44, 0.87 } }
 local SIGN = { WARRIOR = "sign_warrior", PALADIN = "sign_paladin", DRUID = "sign_druid" }
-local ROLE_SIGN = { HEALER = "sign_healer", DAMAGER = "sign_damage" }
-K.ROLE_SIGN = ROLE_SIGN
-function K.classColour(class)
-	local c = HUE[class] or { 0.6, 0.66, 0.72 }
-	return c[1], c[2], c[3]
-end
 function K.shield(parent, size)
 	local a = CreateFrame("Frame", nil, parent)
 	a:SetSize(size, size)
 	a.fill, a.rim, a.sign = T.Tex(a, "shield_fill", "ARTWORK", 0), T.Tex(a, "shield_rim", "ARTWORK", 1), T.Tex(a, "sign_warrior", "ARTWORK", 2)
 	for _, t in ipairs({ a.fill, a.rim, a.sign }) do t:SetPoint("CENTER") t:SetSize(size, size) end
-	local function shape(role)
-		if a.role == role then return end
-		a.role = role
-		local tank = role == "TANK"
-		T.SetIcon(a.fill, tank and "shield_fill" or "circle")
-		T.SetIcon(a.rim, tank and "shield_rim" or "ring")
-		a.fill:SetSize(tank and size or size * 0.86, tank and size or size * 0.86)
-		a.rim:SetSize(tank and size or size * 0.9, tank and size or size * 0.9)
-		a.sign:SetSize(size * (tank and 0.44 or 0.42), size * (tank and 0.44 or 0.42))
-	end
-	-- class; runs: the rank's rim; role: nil is a tank
-	function a.Set(self, class, runs, role)
-		role = role or "TANK"
-		shape(role)
-		local r, g, b = K.classColour(class)
+	a.sign:SetSize(size * 0.44, size * 0.44)
+	a.letter = T.Text(a, "body", { 1, 1, 1, 1 }, "CENTER", "bold", "OVERLAY") -- (the disc is dark in every look)
+	a.letter:SetPoint("CENTER")
+	function a.Set(self, class, tank, letter)
+		local c = HUE[class] or { 0.6, 0.66, 0.72 }
+		local r, g, b = c[1], c[2], c[3]
+		T.SetIcon(self.fill, tank and "shield_fill" or "circle")
+		T.SetIcon(self.rim, tank and "shield_rim" or "ring")
+		self.fill:SetSize(tank and size or size * 0.86, tank and size or size * 0.86)
+		self.rim:SetSize(tank and size or size * 0.9, tank and size or size * 0.9)
 		self.fill:SetVertexColor(r * 0.36 + 0.03, g * 0.36 + 0.03, b * 0.36 + 0.04, 1)
-		T.SetIcon(self.sign, role == "TANK" and (SIGN[class] or "ride") or ROLE_SIGN[role])
-		self.sign:SetVertexColor(r * 0.6 + 0.4, g * 0.6 + 0.4, b * 0.6 + 0.4, 1)
-		if role == "TANK" then self.rim:SetVertexColor(unpack(W.Rank(runs or 0).rim)) else self.rim:SetVertexColor(r, g, b, 0.9) end
+		if tank then
+			T.SetIcon(self.sign, SIGN[class] or "ride")
+			self.sign:SetVertexColor(r * 0.6 + 0.4, g * 0.6 + 0.4, b * 0.6 + 0.4, 1)
+			self.rim:SetVertexColor(0.76, 0.79, 0.84, 1)
+		else self.rim:SetVertexColor(r, g, b, 0.9) end
+		shown(self.sign, tank)
+		self.letter:SetText(tank and "" or letter or "")
 	end
-	-- a place nobody stands on
-	function a.Empty(self, role)
-		shape(role)
-		T.SetIcon(self.sign, role == "TANK" and "ride" or ROLE_SIGN[role])
-		self.fill:SetVertexColor(T.RGB("well", 0.55))
-		self.rim:SetVertexColor(T.RGB("line"))
-		self.sign:SetVertexColor(T.RGB("offText", 0.7))
-	end
-	a:Set("?", 0)
+	a:Set("?", true)
 	return a
-end
-
--- Numbers with a word under each, side by side
-function K.number(n)
-	n = n or 0
-	if n <= 0 then return "-" end
-	if n >= 10000 then return string.format("%.1fk", n / 1000) end
-	if n >= 1000 then return string.format("%d,%03d", math.floor(n / 1000), n % 1000) end
-	return tostring(n)
-end
-function K.cells(parent, width, height, words, colour)
-	local f = CreateFrame("Frame", nil, parent)
-	f:SetSize(width, height)
-	T.Rounded(f, colour or "well", 10, "BACKGROUND", 0)
-	f.cells = {}
-	for i, word in ipairs(words) do
-		local c = CreateFrame("Button", nil, f)
-		c:SetHeight(height)
-		c:EnableMouse(false)
-		c.value = T.Text(c, "body", "white", "CENTER", "bold")
-		c.value:SetPoint("TOP", c, "TOP", 0, -math.floor((height - 32) / 2))
-		c.word = T.Text(c, "caption", "muted", "CENTER", "regular")
-		c.word:SetPoint("TOP", c.value, "BOTTOM", 0, -1)
-		c.word:SetText(word)
-		if i > 1 then
-			c.line = T.Line(c, "line", 1, "ARTWORK")
-			c.line:SetSize(1, height - 16)
-			c.line:SetPoint("LEFT", c, "LEFT", 0, 0)
-		end
-		f.cells[i] = c
-	end
-	-- the first n cells share the width
-	function f.Spread(self, n)
-		if self.n == n then return end
-		self.n = n
-		local w = width / n
-		for i, c in ipairs(self.cells) do
-			shown(c, i <= n)
-			c:SetWidth(w)
-			c:SetPoint("TOPLEFT", self, "TOPLEFT", (i - 1) * w, 0)
-			c.value:SetWidth(w - 8)
-		end
-	end
-	f:Spread(#words)
-	return f
-end
--- With onGear, a fourth cell holds the gear score and opens the gear page
-function K.tough(parent, width, height, onGear)
-	local f = K.cells(parent, width, height, { W.L["Health"], W.L["Armour"], W.L["Defence"], W.L["Gear score"] })
-	local g = f.cells[4]
-	g:EnableMouse(true)
-	g:RegisterForClicks("LeftButtonUp")
-	g.value:SetTextColor(T.RGB("accent"))
-	T.OnTheme(g, function() g.value:SetTextColor(T.RGB("accent")) end)
-	g.fill = T.Rounded(g, "hover", 10, "BACKGROUND", 1)
-	g.fill:SetShown(false)
-	K.safe(g, "OnEnter", function() g.fill:SetShown(true) end)
-	K.safe(g, "OnLeave", function() g.fill:SetShown(false) end)
-	K.safe(g, "OnClick", function() if onGear then onGear() end end)
-	T.Tip(g, W.L["Gear score"], W.L["Item level, quality and slot of every worn piece. 600 is a full set of rare items of level 60. Click to see the pieces."])
-	function f.Set(self, hp, armour, defence, gear)
-		gear = onGear and gear or 0
-		self:Spread(gear > 0 and 4 or 3)
-		for i, v in ipairs({ hp, armour, defence, gear }) do self.cells[i].value:SetText(K.number(v)) end
-	end
-	f:EnableMouse(true)
-	T.Tip(f, W.L["Toughness"], W.L["Read from the tank's own game: health, armour and defence skill as they stand now."])
-	return f
-end
-
--- A bar the game may fill with a value it keeps secret: only handed on, never read
-function K.gauge(parent, width, height, colour)
-	local b = CreateFrame("StatusBar", nil, parent)
-	b:SetSize(width, height)
-	b.bed = T.Line(b, "well", 1, "BACKGROUND")
-	b.bed:SetAllPoints(b)
-	local function paint()
-		local r, g, bl = T.RGB(colour)
-		if type(colour) == "table" then r, g, bl = colour[1], colour[2], colour[3] end
-		Try(b, "SetStatusBarTexture", "Interface\\Buttons\\WHITE8X8")
-		Try(b, "SetStatusBarColor", r, g, bl, 1)
-	end
-	paint()
-	T.OnTheme(b, paint)
-	b:SetMinMaxValues(0, 1)
-	b:SetValue(0)
-	return b
 end
 
 -- The chat box, filled in: the player presses Enter
@@ -242,70 +120,7 @@ function K.openChat(text)
 	if type(ChatFrame_OpenChat) == "function" then ChatFrame_OpenChat(text)
 	elseif type(ChatFrameUtil) == "table" and ChatFrameUtil.OpenChat then ChatFrameUtil.OpenChat(text) end
 end
--- The game's channel for finding a group has another name in each language
-local GROUP_CHANNELS = { "LookingForGroup", "SucheNachGruppe", "RechercheDeGroupe", "BuscarGrupo", "ProcurandoGrupo", "ПоискСпутников",
-	"Поиск спутников", "파티찾기", "寻求组队", "尋求組隊" }
-function K.advert(msg)
-	for _, name in ipairs(GROUP_CHANNELS) do
-		local n = type(GetChannelName) == "function" and tonumber((GetChannelName(name))) or 0
-		if n > 0 then K.openChat("/" .. n .. " " .. msg) return end
-	end
-	UI.Toast(W.L["Join the LookingForGroup channel first"], "warn")
-end
 function K.whisper(name, msg) K.openChat("/w " .. W.Tell(W.Full(name)) .. " " .. msg) end
-
--- The rows of people heard in public chat (host: a RowGroup). kind: "group" looks for a tank, "tank" offers one
-function K.heardRows(group, rows, list, most)
-	local n = math.min(#list, most)
-	for i = 1, n do
-		local h = list[i]
-		local r = rows[i]
-		if not r then
-			r = group:Row({ title = "", sub = "", icon = "note", right = "button", value = W.L["Whisper"], tip = false, onClick = function(self)
-				local who = self.heard
-				if who.kind == "group" then
-					K.whisper(who.name, W.Lf("Hi! I can tank %s (%s %d).", W.DungeonName(who.dungeon), K.className(W.PlayerClass()), W.PlayerLevel()))
-				else
-					K.whisper(who.name, W.Lf("Hi! Still free to tank %s?", W.DungeonName(who.dungeon)))
-				end
-			end })
-			rows[i] = r
-		end
-		r.heard = h
-		r:SetTitle(K.shortName(h.dungeon))
-		r:SetSub(W.ShowName(h.name) .. ", " .. W.Lf("%s ago", K.minutes(W.Now() - h.at)) .. "\n" .. h.text)
-		r:SetShown(true)
-	end
-	for i = n + 1, #rows do rows[i]:SetShown(false) end
-	shown(group, n > 0)
-	return n
-end
-
--- A heart that keeps a tank as a favourite
-function K.heart(parent, size)
-	local b = CreateFrame("Button", nil, parent)
-	b:SetSize(size, size)
-	b.full, b.line = T.Icon(b, "heart", size, "magenta", "ARTWORK"), T.Icon(b, "heart_outline", size, "offText", "ARTWORK")
-	b.full:SetPoint("CENTER") b.line:SetPoint("CENTER")
-	b:RegisterForClicks("LeftButtonUp")
-	Try(b, "SetHitRectInsets", -6, -6, -8, -8)
-	function b.Set(self, key, name)
-		self.key, self.name = key, name
-		local on = key and W.db.favourites[key] ~= nil
-		K.shown(self.full, on) K.shown(self.line, not on)
-	end
-	K.safe(b, "OnClick", function(self)
-		if not self.key then return end
-		local fav = W.db.favourites
-		fav[self.key] = not fav[self.key] and self.name or nil
-		self:Set(self.key, self.name)
-		W.Sound("click")
-		UI.Refresh()
-	end)
-	T.Tip(b, W.L["Favourite"], W.L["Favourites stand first in the list."])
-	T.Press(b)
-	return b
-end
 
 -- One soft scroll area for a page: .content grows, :Set(height) says how much there is
 function K.scroller(parent, colour)
@@ -336,35 +151,157 @@ function K.scroller(parent, colour)
 	return clip
 end
 
--- "The Barrens -> Wailing Caverns": the pill over a map strip
-function K.route(parent, maxW)
-	local h = CreateFrame("Frame", nil, parent)
-	h:SetSize(maxW, 32)
-	h.fill = T.PillFill(h, "panel", 32, "BACKGROUND", 0)
-	h.from = T.Text(h, "sub", "muted", "LEFT", "medium")
-	h.from:SetPoint("LEFT", h, "LEFT", 14, 0)
-	h.arrow = T.Icon(h, "back", 12, "glow", "ARTWORK")
-	T.SetIcon(h.arrow, "back", true)
-	h.to = T.Text(h, "body", "white", "LEFT", "bold")
-	function h.Set(self, from, to)
-		local toW = math.min(math.ceil(T.FitWidth(nil, to, "body", "bold") or 80) + 2, maxW - 110)
-		local room = maxW - 14 - 14 - 24 - toW
-		local fromW = math.min(room, math.ceil(T.FitWidth(nil, from, "sub", "medium") or 60) + 2)
-		self.from:SetWidth(fromW) self.from:SetText(from)
-		self.to:SetWidth(toW) self.to:SetText(to)
-		T.FitOrWrap(self.from) T.FitOrWrap(self.to)
-		self.arrow:ClearAllPoints() self.arrow:SetPoint("LEFT", self, "LEFT", 14 + fromW + 6, 0)
-		self.to:ClearAllPoints() self.to:SetPoint("LEFT", self.arrow, "RIGHT", 6, 0)
-		self:SetWidth(math.min(maxW, 14 + fromW + 24 + toW + 14))
+---------------------------------------------------------------------------
+-- One person on a list: their shield, their name, a line about them, their words, and what a click does
+---------------------------------------------------------------------------
+local ROW_H, TEXT_X, BUTTON_W = 54, 58, 78
+-- Rows are used again by their place. For this long after a row shows somebody else, or its button means something else, a
+-- click on it was meant for what stood there before: the second half of a double click, or a row that moved up
+local SETTLE = 0.4
+local function settled(r) return W.Now() - (r.changed or -1) >= SETTLE end
+-- what: { class, tank (a shield), letter, name, line, lineColour, words, label (the button), style, go (its click),
+--   no (the click on the round x), click (the click on the row), tip (lines) }
+local function fillRow(r, what)
+	local sign = what.name .. "~" .. (what.label or "")
+	if r:IsShown() and r.sign ~= sign then r.changed = W.Now() end
+	r.what, r.sign = what, sign
+	r.shield:Set(what.class, what.tank, what.letter)
+	local room = K.INNER - TEXT_X - 12 - (what.label and BUTTON_W + 6 or 0) - (what.no and 34 or 0)
+	r.name:SetWidth(room) r.line:SetWidth(room)
+	r.name:SetText(what.name)
+	r.line:SetText(what.line)
+	r.line:SetTextColor(T.RGB(what.lineColour or "muted"))
+	shown(r.no, what.no ~= nil)
+	shown(r.go, what.label ~= nil)
+	if what.label then
+		r.go:SetPoint("TOPRIGHT", r, "TOPRIGHT", what.no and -42 or -10, -12)
+		r.go:SetLabel(what.label)
+		r.go:SetStyle(what.style or "primary")
+		r.go:SetActive(what.go ~= nil)
 	end
-	return h
+	local words = what.words or ""
+	shown(r.words, words ~= "")
+	r.height = ROW_H + (words ~= "" and r.words:SetPara(words) + 4 or 0)
+	r:SetHeight(r.height)
+	r:Show()
+	T.RefreshTip(r)
+	return r.height
+end
+function K.person(parent)
+	local r = CreateFrame("Button", nil, parent)
+	r:SetSize(K.INNER, ROW_H)
+	T.FlatCard(r, T.Rounded(r, "card", 14, "BACKGROUND", 0), {})
+	r.shield = K.shield(r, 38)
+	r.shield:SetPoint("TOPLEFT", r, "TOPLEFT", 10, -8)
+	r.name = T.Text(r, "body", "white", "LEFT", "bold")
+	r.name:SetPoint("TOPLEFT", r, "TOPLEFT", TEXT_X, -10)
+	T.Fit(r.name)
+	r.line = T.Text(r, "caption", "muted", "LEFT", "regular")
+	r.line:SetPoint("TOPLEFT", r, "TOPLEFT", TEXT_X, -30)
+	T.Fit(r.line)
+	r.words = T.Para(r, "sub", "white", K.INNER - 28)
+	r.words:SetPoint("TOPLEFT", r, "TOPLEFT", 14, -ROW_H + 2)
+	r.go = T.Pill(r, "", "primary", BUTTON_W, 30)
+	K.safe(r.go, "OnClick", function(self) if not self.inactive and r.what.go and settled(r) then r.what.go() end end)
+	r.no = T.RoundButton(r, "close", 26, "raised")
+	r.no:SetPoint("TOPRIGHT", r, "TOPRIGHT", -10, -14)
+	K.safe(r.no, "OnClick", function() if r.what.no and settled(r) then r.what.no() end end)
+	r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	K.safe(r, "OnClick", function(_, button)
+		if not settled(r) then return end
+		if button == "RightButton" then if r.what.hide then r.what.hide() end
+		elseif r.what.click then r.what.click() end
+	end)
+	T.Tip(r, function() return r.what and r.what.name end, function() return r.what and r.what.tip end)
+	r.Fill = fillRow
+	r:Hide()
+	return r
 end
 
--- A stat pill (Done page) and the small "tell me" bell of a dungeon
-function UI.ToggleWatch(id)
-	local w = W.db.watch
-	w[id] = not w[id] or nil
-	if w[id] then UI.Toast(W.Lf("We'll tell you when a tank for %s opens", W.DungeonName(id)), "bell") end
-	W.Sound("click")
+-- A scrolled list under a page's fixed part: rows of people under headings, and single cards between them
+function K.list(parent, top)
+	local clip = K.scroller(parent)
+	clip:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -top)
+	clip:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", 0, 0)
+	local c = clip.content
+	clip.rows, clip.heads = {}, {}
+	local y, nRow, nHead
+	function clip.Begin() y, nRow, nHead = 6, 0, 0 end
+	function clip.Head(text)
+		nHead = nHead + 1
+		local h = clip.heads[nHead] or T.Text(c, "sub", "muted", "LEFT", "medium")
+		clip.heads[nHead] = h
+		h:SetText(text)
+		h:SetPoint("TOPLEFT", c, "TOPLEFT", K.PAD + 4, -(y + 6))
+		h:Show()
+		y = y + 28
+	end
+	function clip.Person(what)
+		nRow = nRow + 1
+		local r = clip.rows[nRow] or K.person(c)
+		clip.rows[nRow] = r
+		r:SetPoint("TOPLEFT", c, "TOPLEFT", K.PAD, -y)
+		y = y + r:Fill(what) + 8
+	end
+	function clip.Card(frame, on, height)
+		shown(frame, on)
+		if not on then return end
+		frame:SetPoint("TOPLEFT", c, "TOPLEFT", K.PAD, -y)
+		y = y + (height or frame:GetHeight()) + 8
+	end
+	function clip.Done()
+		for i = nRow + 1, #clip.rows do clip.rows[i]:Hide() end
+		for i = nHead + 1, #clip.heads do clip.heads[i]:Hide() end
+		clip:Set(y + 6)
+	end
+	return clip
+end
+-- A card with a picture and a few lines of text, for "nobody here yet"
+function K.notice(parent)
+	local n = CreateFrame("Frame", nil, parent)
+	n:SetWidth(K.INNER)
+	T.FlatCard(n, T.Rounded(n, "card", 14, "BACKGROUND", 0), {})
+	n.icon = T.Icon(n, "ride", 24, "accent", "ARTWORK")
+	n.icon:SetPoint("TOPLEFT", n, "TOPLEFT", 16, -16)
+	n.head = T.Text(n, "body", "white", "LEFT", "bold")
+	n.head:SetPoint("TOPLEFT", n, "TOPLEFT", 54, -12)
+	n.head:SetWidth(K.INNER - 68)
+	T.Fit(n.head)
+	n.body = T.Para(n, "sub", "muted", K.INNER - 68)
+	n.body:SetPoint("TOPLEFT", n, "TOPLEFT", 54, -34)
+	-- -> its height
+	function n.Say(self, head, body, icon)
+		self.head:SetText(head)
+		T.SetIcon(self.icon, icon or "ride")
+		self:SetHeight(34 + self.body:SetPara(body) + 12)
+		return self:GetHeight()
+	end
+	n:Hide()
+	return n
+end
+-- "3 tanks" and the button that looks again, the same on both pages
+function K.lookRow(parent, y)
+	local r = CreateFrame("Frame", nil, parent)
+	r:SetSize(K.INNER, 28)
+	r:SetPoint("TOPLEFT", parent, "TOPLEFT", K.PAD, -y)
+	r.text = T.Text(r, "sub", "muted", "LEFT", "regular")
+	r.text:SetPoint("LEFT", r, "LEFT", 4, 0)
+	r.text:SetWidth(K.INNER - 120)
+	T.Fit(r.text)
+	r.go = T.Pill(r, W.L["Look again"], "dark", 104, 28)
+	r.go:SetPoint("RIGHT", r, "RIGHT", 0, 0)
+	K.safe(r.go, "OnClick", function() UI.LookAround(true) end)
+	T.Tip(r.go, W.L["Look again"], W.L["Asks everyone TankMe can reach, and searches the game's Group Finder."])
+	return r
+end
+-- From a click only: the Group Finder takes a search nowhere else. On the tank's page: here I am, and who needs me?
+function UI.LookAround(button)
+	local asked
+	if button then UI.SaveTyped() end
+	if ui.tab == "Tank" then asked = button and W.SignAgain() else asked = W.Look(button) end
+	local searched, why = W.Finder.Search(button)
+	if button and not asked and not searched then
+		UI.Toast(why == "soon" and W.L["Just looked. Try again in a few seconds."] or W.L["The Group Finder can't be searched right now"], "info")
+	end
 	UI.Refresh()
 end

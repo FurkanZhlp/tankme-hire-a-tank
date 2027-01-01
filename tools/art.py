@@ -3,10 +3,9 @@
 The first argument is the Media folder of an installed Wuber 2.9.31 (GPL-3.0-only), for example
 "C:/Program Files (x86)/World of Warcraft/_forever_/Interface/AddOns/Wuber/Media". It is only read.
 
-Drawn here from nothing: the shield in all its sizes, the badge, the header, the wordmark, the ring
-around the shield, the stage of the gear page, and the class, role and armour signs. Made from Wuber's pictures: the phone, the screen,
-the window, the gradient and the radar keep Wuber's outlines and get TankMe's colours, and the shared
-icon sheet gets six icons of our own.
+Drawn here from nothing: the shield in all its sizes, the badge and the class signs. Made from Wuber's
+pictures: the phone, the screen and the window keep Wuber's outlines and get TankMe's colours, and the
+shared icon sheet gets six icons of our own.
 
 The files go to Media/, or to --out. Chance has a fixed seed: the same input gives the same bytes.
 Needs Pillow: python -m pip install -r tests/requirements.txt
@@ -31,8 +30,6 @@ GOLD = (255, 214, 120, 255)
 # Colours from dark to light, for Wuber's outlines.
 SCREEN_METAL = [(10, 12, 15), (17, 20, 25), (26, 31, 38), (42, 49, 58)]
 PHONE_METAL = [(8, 9, 11), (52, 59, 68), (124, 136, 150), (222, 230, 238)]
-GRADIENT_METAL = [(10, 12, 15), (34, 40, 48)]
-RADAR_COLOUR = (240, 100, 56, 255)
 
 
 # Basic shapes ---------------------------------------------------------------------------------------
@@ -185,15 +182,6 @@ def draw_t(draw, n, down, colour):
         (middle - stem, top + n * .10 + down, middle + stem, top + n * .44 + down), radius=n * .02, fill=colour)
 
 
-def wordmark():
-    image = Image.new("RGBA", (256, 64), CLEAR)
-    image.alpha_composite(crest(56), (2, 4))
-    name = word(44, "TankMe", WHITE)
-    name = name.resize((int(name.width * .95), int(name.height * .95)), Image.LANCZOS)
-    image.alpha_composite(name, (66, 2))
-    return image
-
-
 # The castle at night --------------------------------------------------------------------------------
 
 def scene(width, height, size, x, y, title=True):
@@ -258,69 +246,6 @@ def draw_spears(draw, size, x, y):
         draw.polygon(tip, fill=(206, 216, 226, 255))
 
 
-def gate_ring():
-    """The ring of light and steel round the shield on the run page."""
-    n = 512
-    image = Image.new("RGBA", (n, n), CLEAR)
-    pixels = image.load()
-    for y in range(n):
-        for x in range(n):
-            near = max(0, 1 - math.hypot(x - 255.5, y - 255.5) / 256 / .98)
-            pixels[x, y] = (236, 84, 44, int(215 * near ** 1.4))
-
-    ring = Image.new("RGBA", (n * 2, n * 2), CLEAR)
-    draw = ImageDraw.Draw(ring)
-    outer = (40, 40, 2 * n - 40, 2 * n - 40)
-    for i in range(24):
-        start = i * 15
-        if i % 2:
-            draw.arc(outer, start, start + 9, fill=(214, 224, 234, 220), width=10)
-        else:
-            draw.arc(outer, start, start + 4, fill=(214, 224, 234, 120), width=10)
-    draw.ellipse((90, 90, 2 * n - 90, 2 * n - 90), outline=(255, 140, 90, 150), width=5)
-    image.alpha_composite(ring.resize((n, n), Image.LANCZOS))
-    return image
-
-
-# The stage of the gear page ------------------------------------------------------------------------
-
-def stage(size=512):
-    """Light from above on a round floor between two pillars, white: the page gives it the colour of the class."""
-    def layer(paint, blur):
-        mask = Image.new("L", (size, size), 0)
-        paint(ImageDraw.Draw(mask))
-        return mask.filter(ImageFilter.GaussianBlur(blur))
-
-    def floor(draw, grow, **how):
-        draw.ellipse((256 - 200 - grow, 440 - 40 - grow * .2, 256 + 200 + grow, 440 + 40 + grow * .2), **how)
-
-    def pillars(draw):
-        for side in (-1, 1):
-            for x, width, top in ((226, 44, 60), (226, 64, 40)):
-                left, right = sorted((256 + side * (x - width / 2), 256 + side * (x + width / 2)))
-                draw.rectangle((left, top if width == 44 else 60, right, 416 if width == 44 else 78), fill=46)
-
-    def fading(mask, start, end):
-        """The mask, full above `start` and gone below `end`."""
-        ramp = Image.new("L", (1, size))
-        ramp.putdata([int(255 * min(1, max(0, (end - y) / (end - start)))) for y in range(size)])
-        return ImageChops.multiply(mask, ramp.resize((size, size)))
-
-    light = fading(layer(lambda draw: draw.polygon([(206, -20), (306, -20), (430, 440), (82, 440)], fill=92), 26), 20, 470)
-    parts = [
-        light,
-        layer(lambda draw: draw.ellipse((96, 90, 416, 420), fill=70), 60),  # behind the figure
-        layer(lambda draw: floor(draw, 0, fill=88), 12),
-        layer(lambda draw: floor(draw, -8, outline=190, width=3), 1),
-        layer(lambda draw: floor(draw, -46, outline=110, width=2), 1),
-        layer(pillars, 3),
-    ]
-    mask = parts[0]
-    for part in parts[1:]:
-        mask = ImageChops.screen(mask, part)
-    return white(mask)
-
-
 # White signs ----------------------------------------------------------------------------------------
 
 def sign(paint, turn=0):
@@ -352,44 +277,6 @@ def paint_paw(draw):
     draw.ellipse((140, 236, 372, 452), fill=255)
     for x, y, radius in ((96, 190, 46), (196, 112, 50), (316, 112, 50), (416, 190, 46)):
         draw.ellipse((x - radius, y - radius * 1.25, x + radius, y + radius * 1.25), fill=255)
-
-
-def paint_cross(draw):
-    draw.rounded_rectangle((196, 70, 316, 442), 30, fill=255)
-    draw.rounded_rectangle((70, 196, 442, 316), 30, fill=255)
-
-
-def paint_armour(draw):
-    """A breastplate with shoulder pieces."""
-    draw.polygon([(150, 92), (206, 60), (232, 118), (280, 118), (306, 60), (362, 92), (376, 250), (344, 330),
-                  (330, 452), (182, 452), (168, 330), (136, 250)], fill=255)
-    for side in (-1, 1):
-        shoulder = [(140, 92), (76, 120), (40, 190), (52, 262), (118, 236), (132, 170)]
-        draw.polygon([(256 - side * (256 - x), y) for x, y in shoulder], fill=255)
-    draw.line((256, 150, 256, 330), fill=0, width=14)
-    draw.line((172, 338, 340, 338), fill=0, width=14)
-    draw.line((180, 392, 332, 392), fill=0, width=10)
-
-
-def paint_blades(draw):
-    for side in (-1, 1):
-        draw.line((256 - side * 170, 430, 256 + side * 170, 70), fill=255, width=46)
-        x = 256 - side * 118
-        y = 340
-        draw.line((x - 52, y - side * 52, x + 52, y + side * 52), fill=255, width=34)
-
-
-def party_sign():
-    """Three shields side by side, for the Party tab."""
-    mask = Image.new("L", (64, 64), 0)
-    side = shield(26, 32)
-    middle = shield(32, 40)
-    gap = shield(38, 47)
-    mask.paste(side, (0, 14), side)
-    mask.paste(side, (38, 14), side)
-    mask.paste(0, (13, 5), gap)
-    mask.paste(middle, (16, 9), middle)
-    return white(mask)
 
 
 # Icons in the shared sheet --------------------------------------------------------------------------
@@ -467,47 +354,20 @@ def recolour(image, colours):
     return result
 
 
-def one_colour(image, colour):
-    result = Image.new("RGBA", image.size, colour)
-    result.putalpha(image.getchannel("A"))
-    return result
-
-
-def side_gradient():
-    """From dark to light crimson, left to right."""
-    image = Image.new("RGBA", (256, 8))
-    for x in range(256):
-        t = x / 255
-        colour = (int(196 + 59 * t), int(58 + 110 * t), int(38 + 42 * t), 255)
-        for y in range(8):
-            image.putpixel((x, y), colour)
-    return image
-
-
 # All pictures ---------------------------------------------------------------------------------------
 
 def own_pictures():
     full = centred_shield(128, 106)
     return {
         "badge": cut_out(scene(512, 512, 290, 256, 216), 75),
-        "header": scene(1024, 512, 240, 512, 190),
         "crest": cut_out(scene(128, 128, 92, 64, 62, title=False)),
         "icon": crest(64),
         "guard": crest(256),
-        "wordmark": wordmark(),
-        "gate_ring": gate_ring(),
         "shield_fill": white(full),
         "shield_rim": white(ImageChops.subtract(full, centred_shield(128, 90))),
-        "shield_line": white(ImageChops.subtract(full, centred_shield(128, 100))),
         "sign_warrior": sign(paint_sword, turn=-40),
         "sign_paladin": sign(paint_hammer),
         "sign_druid": sign(paint_paw),
-        "sign_healer": sign(paint_cross),
-        "sign_damage": sign(paint_blades),
-        "sign_party": party_sign(),
-        "sign_armour": sign(paint_armour),
-        "stage": stage(),
-        "hgrad": side_gradient(),
     }
 
 
@@ -520,9 +380,6 @@ def pictures_from_wuber(folder):
         "screen": recolour(load("screen"), SCREEN_METAL),
         "winbg": recolour(load("winbg"), SCREEN_METAL),
         "phone": recolour(load("phone"), PHONE_METAL),
-        "phonekey": recolour(load("phonekey"), PHONE_METAL),
-        "gradient": recolour(load("gradient"), GRADIENT_METAL),
-        "radar_vm": one_colour(load("radar_vm"), RADAR_COLOUR),
         "icons": icon_sheet(load("icons")),
     }
 

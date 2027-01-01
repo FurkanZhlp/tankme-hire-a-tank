@@ -2,10 +2,10 @@
 -- Copyright (C) 2026 Fletch. GPL-3.0-only (see LICENSE). W.Plain, W.Str and W.Num follow Wuber 2.9.31 by Anita Lift.
 local ADDON, W = ...
 W.ADDON = ADDON
-W.VERSION = "0.3.0"
+W.VERSION = "0.4.0"
 W.PREFIX = "TANKMEHIRE"
-W.CHANNEL = "TankMeHire"
-W.PROTO = 1
+W.CHANNELS = { "TankMeHire", "TankMeHireTwo" }
+W.PROTO = 2 -- (1: up to 0.3.0, with prices and dungeons)
 _G.TankMeHire = W
 
 ---------------------------------------------------------------------------
@@ -34,18 +34,16 @@ end
 ---------------------------------------------------------------------------
 W.DEFAULTS = {
 	fx = "full", theme = "bulwark", glass = 20,
-	sound = true, soundMaster = false, reduceMotion = false, listenChat = true, role = "DAMAGER", groupHealer = false,
-	scale = false, minimapAngle = 205, minimapHidden = false, homeMapHidden = false, shareGear = true, gearView = "look",
-	toasts = true, bgAlerts = false, streamHide = false,
-	favourites = {}, blocked = {}, watch = {}, runs = {}, chars = {},
+	sound = true, soundMaster = false, reduceMotion = false, listenChat = true,
+	scale = false, minimapAngle = 205, minimapHidden = false, toasts = true, bgAlerts = false, streamHide = false,
+	blocked = {}, people = {}, chars = {}, -- people: who has TankMe, as far as this player met them
 	blockedBuild = {}, provenBuild = {},
 }
--- What each character saves of its own: the tank's side of the app
-W.CHAR_DEFAULTS = {
-	price = 0, pricing = "one", prices = {}, autoLevel = "fair", -- (see Core/Prices.lua)
-	dungeons = {}, setUp = false, note = "", log = {}, starSum = 0, starCount = 0, runCount = 0,
-	style = "steady", reserve = "", newbies = true, full = false, quests = false, keepHealer = true,
-}
+-- What each character saves of its own. note: the tank's words; want: where the player wants to go; open: when they were
+-- last on the list as a tank (time(); 0: not)
+W.CHAR_DEFAULTS = { note = "", want = "", open = 0 }
+-- Settings of 0.3.0 that nothing reads any more
+local RETIRED = { "role", "groupHealer", "homeMapHidden", "shareGear", "gearView", "favourites", "watch", "runs", "lastDungeon" }
 
 local function fill(db, defaults)
 	for k, v in pairs(defaults) do
@@ -65,6 +63,11 @@ function W.InitDB()
 	local db = fill(_G.TankMeHireDB, W.DEFAULTS)
 	if not FX_LEVELS[db.fx] then db.fx = W.DEFAULTS.fx end
 	db.glass = math.max(0, math.min(40, db.glass))
+	for _, key in ipairs(RETIRED) do db[key] = nil end
+	for key, char in pairs(db.chars) do
+		if type(char) ~= "table" then db.chars[key] = nil
+		else for k in pairs(char) do if W.CHAR_DEFAULTS[k] == nil then char[k] = nil end end end
+	end
 	W.db = db
 	return db
 end

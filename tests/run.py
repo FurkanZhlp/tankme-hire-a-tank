@@ -4,10 +4,11 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TESTS = ("lint.py", "smoke.py", "flow.py", "offers.py", "cases.py", "pages.py")
+TESTS = ("lint.py", "smoke.py", "flow.py", "cases.py", "repairs.py")
 
 
 def main():
+    sys.stdout.reconfigure(errors="backslashreplace")  # (a Windows console cannot write every letter)
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     running = [
         (name, subprocess.Popen([sys.executable, os.path.join(HERE, name)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT))

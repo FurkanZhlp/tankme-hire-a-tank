@@ -23,7 +23,7 @@ body:
     attributes:
       label: TankMe version
       description: At the bottom of TankMe's settings.
-      placeholder: 0.3.0
+      placeholder: 0.4.0
     validations:
       required: true
   - type: textarea
@@ -31,6 +31,12 @@ body:
     attributes:
       label: Lua error
       description: Type /console scriptErrors 1, make it happen again and copy the text.
+      render: text
+  - type: textarea
+    id: status
+    attributes:
+      label: Do two players not see each other?
+      description: Then type /tankme status on both sides and copy the lines here. Leave out character names you don't want public.
       render: text
   - type: textarea
     id: more

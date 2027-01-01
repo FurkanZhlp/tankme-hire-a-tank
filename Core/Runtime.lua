@@ -1,4 +1,4 @@
--- TankMe: this file comes from Wuber 2.9.31 by Anita Lift (GPL-3.0-only). Changed for TankMe in December 2026: names and paths. Other files, commands and version numbers named in the comments below are Wuber's.
+-- TankMe: this file comes from Wuber 2.9.31 by Anita Lift (GPL-3.0-only). Changed for TankMe in December 2026 and January 2027: names and paths; names and texts are cleaned without %s. Other files, commands and version numbers named in the comments below are Wuber's.
 -- Module: Core.Runtime
 -- Purpose: Print/Error/Safe/Debug, timers, the event bus (W.On, W.Listen, W.Fire, W.OnLogin), names, money
 --   and text helpers, sounds, combat/group facts, the blocked-action guard, and start-up (ADDON_LOADED ->
@@ -268,7 +268,7 @@ function W.Key(name)
 	end
 	name = W.SplitName(plain)
 	if not name then return nil end
-	local k = name:lower():gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+	local k = name:lower():gsub("[ \t\r\n]+", " "):gsub("^ ", ""):gsub(" $", "")
 	k = k:gsub("%-+", "-"):gsub(" %-", " "):gsub("%- ", " "):gsub("^%-", ""):gsub("%-$", "")
 	if k == "" then k = nil end
 	if cacheable then
@@ -286,7 +286,7 @@ end
 -- The name as a whisper macro line takes it: no spaces ("Anita-Lift"). Blizzard's chat
 -- box reads both "First-Surname" and "First Surname"; only the first survives text after it.
 function W.Tell(name)
-	return (tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", "-"))
+	return (tostring(name or ""):gsub("^[ \t\r\n]+", ""):gsub("[ \t\r\n]+$", ""):gsub("[ \t\r\n]+", "-"))
 end
 
 -- The whole name without its realm ("Ana Smith"): for crew characters and my own, which often share a first name.
@@ -507,7 +507,7 @@ end
 -- One line of plain text, no colour or link codes, at most `max` bytes (never splits a
 -- UTF-8 letter).
 function W.Clean(text, max)
-	text = tostring(text or ""):gsub("|", ""):gsub("[\r\n\t~]+", " "):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+	text = tostring(text or ""):gsub("|", ""):gsub("[\r\n\t~]+", " "):gsub(" +", " "):gsub("^ ", ""):gsub(" $", "")
 	max = max or 60
 	if #text > max then
 		local cut = max

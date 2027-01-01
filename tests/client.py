@@ -5,7 +5,7 @@
     tank = Client("Torvald Stone", "PALADIN", 48)
     tank.slash("")                              # types /tankme
     tank.tick(1)                                # one second passes
-    tank.click("UI.pages.Tank.welcome.go")      # presses a button
+    tank.click("UI.pages.Tank.hero")            # presses a button
     tank.ev("W.TankState()")                    # asks the addon something
     tank.paint("tank.png")                      # paints the app window
     tank.errors()                               # the Lua errors so far
@@ -21,8 +21,6 @@ import re
 
 from lupa import lua51
 from PIL import Image, ImageChops, ImageDraw, ImageFont
-
-import standins
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -152,18 +150,18 @@ class Client:
     """One player's game with TankMe loaded and logged in.
 
     name    the character's name
-    g       the globals of its Lua state: client.g.GROUP, client.g.ME.inside = True, client.g.Fire("READY_CHECK", ...)
+    g       the globals of its Lua state: client.g.GROUP, client.g.ME.inside = True, client.g.Fire("PLAYER_LOGIN", ...)
     W       the addon's table
     """
 
-    def __init__(self, name, cls="MAGE", level=42, db=None, map_id=1413, zone="The Barrens", x=.46, y=.36,
-                 locale="enUS"):
+    def __init__(self, name, cls="MAGE", level=42, db=None, locale="enUS", setup=""):
         """Starts the game for a character. db: Lua text of the saved variable TankMeHireDB, for a returning player.
-        locale: the language of the client."""
+        locale: the language of the client. setup: Lua that runs before the addon loads, like "COPY = 2"."""
         self.name = name
         self.lua = lua51.LuaRuntime(unpack_returned_tuples=True, encoding="utf-8")
         self.g = self.lua.globals()
-        self._start_game({"name": name, "class": cls, "level": level, "map": map_id, "zone": zone, "x": x, "y": y, "locale": locale})
+        self._start_game({"name": name, "class": cls, "level": level, "locale": locale})
+        self.lua.execute(setup)
         if db:
             self.g.TankMeHireDB = self.lua.eval(db)
         self._load_addon()
@@ -214,16 +212,40 @@ class Client:
 
     def slash(self, text):
         """Types /tankme and a text."""
+        self.g.CLICKING = True
         self.g.SlashCmdList.TANKMEHIRE(text)
+        self.g.CLICKING = False
 
-    def click(self, expression):
+    def click(self, expression, mouse="LeftButton"):
         """Clicks the button a Lua expression gives. It must exist and be visible."""
         button = self.ev(expression)
         if button is None:
             raise AssertionError(f"{self.name} has no button {expression}")
         if not button.IsVisible(button):
             raise AssertionError(f"{self.name} cannot see the button {expression}")
-        button.Click(button)
+        self.g.CLICKING = True
+        button.Click(button, mouse)
+        self.g.CLICKING = False
+
+    def type(self, field, text):
+        """Writes into a text field (T.Field) and presses Enter."""
+        self.do(f"local edit = ({field}).edit edit:SetFocus()")
+        self.ev(f"({field}).edit").SetText(self.ev(f"({field}).edit"), text)
+        self.do(f"({field}).edit:Run('OnEnterPressed')")
+
+    def write(self, field, text):
+        """Writes into a text field and leaves the cursor in it, the way a click on a button does in the game."""
+        self.do(f"local edit = ({field}).edit edit:SetFocus()")
+        self.ev(f"({field}).edit").SetText(self.ev(f"({field}).edit"), text)
+
+    def note(self):
+        """The words of the note on screen, None without one."""
+        return self.do("""
+            for i = 1, #ALL do
+                local f = ALL[i]
+                if f.disc and f.icon and f.text and f.paraW == nil and f:IsVisible() and f:GetFrameStrata() == "FULLSCREEN_DIALOG" then return f.text:GetText() end
+            end
+        """)
 
     def hover_everything(self):
         """Moves the mouse over every visible frame and away again, so every tooltip is made once."""
@@ -348,10 +370,6 @@ class Painter:
             if region._shown and region._layer != "HIGHLIGHT" and region._type != "MaskTexture":
                 own_alpha = 1 if region._alpha is None else region._alpha
                 add(region, LAYERS[region._layer], region._sublevel, 1 if region._isText else 0, alpha * own_alpha)
-        if frame._type == "StatusBar" and frame._barColor:
-            add(frame, LAYERS["ARTWORK"], 0, 0, alpha)
-        if frame._type == "DressUpModel" and frame._body:
-            add(frame, LAYERS["ARTWORK"], 0, 0, alpha)
         if frame._type == "EditBox" and frame._text:
             add(frame, LAYERS["OVERLAY"], 0, 1, alpha)
         for child in frame._children.values():
@@ -374,11 +392,7 @@ class Painter:
         if place[2] <= 0 or place[3] <= 0 or place[0] >= self.size[0] or place[1] >= self.size[1]:
             return
 
-        if region._type == "StatusBar":
-            layer = self.status_bar(region, place, alpha)
-        elif region._type == "DressUpModel":
-            layer = self.figure(place, alpha)
-        elif region._isText or region._type == "EditBox":
+        if region._isText or region._type == "EditBox":
             layer = self.text(region, place, exact, alpha)
         else:
             layer = self.texture(region, place, alpha)
@@ -408,37 +422,14 @@ class Painter:
             result = Image.alpha_composite(below, above)
         self.image.paste(result, seen[:2])
 
-    def figure(self, place, alpha):
-        x0, y0, x1, y1 = place
-        height = int((y1 - y0) * .96)
-        image = standins.figure().resize((height // 2, height), Image.LANCZOS)
-        return tinted(image, WHITE, alpha), (x0 + (x1 - x0 - image.width) // 2, y1 - image.height)
-
-    def status_bar(self, bar, place, alpha):
-        full = limited((bar._value or 0) / max(1e-6, bar._high or 1))
-        if full <= 0:
-            return None
-        x0, y0, x1, y1 = place
-        x1 = max(x0 + 1, round(x0 + (x1 - x0) * full))
-        colour = tuple(int(255 * min(1, value)) for value in numbers(bar._barColor, 3, WHITE))
-        return Image.new("RGBA", (x1 - x0, y1 - y0), colour + (int(255 * alpha),)), (x0, y0)
-
-    # Textures --------------------------------------------------------------------------------------------------------
     def texture(self, region, place, alpha):
         size = place[2] - place[0], place[3] - place[1]
         if max(size) > LARGEST:
             return None
         if region._color:
             image = Image.new("RGBA", size, tuple(int(255 * value) for value in numbers(region._color, 4, WHITE)))
-        elif isinstance(region._file, str) and "\\UI-PaperDoll-Slot-" in region._file:
-            place_name = region._file.rsplit("-", 1)[1].lower().removesuffix("slot")
-            image = standins.empty_place(place_name).resize(size, Image.LANCZOS)
         elif isinstance(region._file, str):
             image = self.stretched(region, size)
-        elif region._file and self.g.IconKind(region._file):  # a number: the icon of an item
-            image = standins.item_icon(self.g.IconKind(region._file)).resize(size, Image.LANCZOS)
-        elif region._file:  # another number: a map tile of the game, painted as a plain one
-            image = Image.new("RGBA", size, (150, 140, 120, 255) if int(region._file) % 2 else (120, 125, 110, 255))
         else:
             image = None
         if image is None:

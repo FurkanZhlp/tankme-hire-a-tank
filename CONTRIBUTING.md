@@ -56,9 +56,12 @@ TankMe is GPL-3.0-only. By sending a pull request you agree that your work is pu
 ## Releasing (maintainers)
 
 1. Set the version in `TankMeHire.toc`, `Core/Base.lua` and at the top of `CHANGELOG.md`.
-2. Commit, then tag the commit with exactly that version and push the tag:
+2. Open a pull request with it and merge it once the three checks of `test.yml` are green. `main` accepts changes only this way, from maintainers too.
+3. Tag the merged commit on `main` with exactly that version and push the tag:
 
    ```
+   git switch main
+   git pull
    git tag -a 0.4.0 -m 0.4.0
    git push origin 0.4.0
    ```
